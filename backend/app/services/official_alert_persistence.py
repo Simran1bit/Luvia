@@ -6,6 +6,8 @@ from sqlalchemy import text
 
 from backend.app.database import engine
 
+RAW_ONLY_FIELDS = ("cap_identifier", "msg_type", "sent_at", "district_codes", "author")
+
 
 def known_identifiers(connection, days: int = 7) -> set[str]:
     """Identifiers already stored recently, so their CAP documents are not re-downloaded."""
@@ -63,7 +65,8 @@ def save_official_alerts(alerts: list[dict]) -> dict:
                 "expires_at": alert.get("expires_at"),
                 "published_at": alert.get("published_at"),
                 "link": alert.get("link"),
-                "raw": json.dumps(alert, default=str),
+                # Only CAP fields without a column of their own (keeps rows small).
+                "raw": json.dumps({k: alert.get(k) for k in RAW_ONLY_FIELDS}, default=str),
             })
             saved += 1
 

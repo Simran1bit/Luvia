@@ -77,3 +77,67 @@
 .alert-meta a:hover { text-decoration: underline; }
 .alerts-note { padding: 10px 15px 13px; margin: 0; border-top: 1px solid #edf1f5; }
 .alerts-note a { display: inline-flex; align-items: center; gap: 3px; color: #2a7dc3; font-weight: 700; text-decoration: none; }
+
+/* ---- Live weather card (top of the dashboard) ------------------------ */
+.wx-card { padding: 15px 17px; overflow: visible; position: relative; z-index: 20; }
+.wx-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.wx-title { min-width: 0; }
+.wx-title h2 { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-family: Manrope, sans-serif; font-size: 21px; letter-spacing: -.4px; margin: 0; color: #183858; }
+.wx-title h2 svg { color: #2f83d6; flex-shrink: 0; }
+.wx-title p { margin: 4px 0 0; font-size: 13px; color: #8a9bad; }
+.wx-tag { display: inline-flex; align-items: center; gap: 4px; font: 800 11px 'DM Sans', sans-serif; letter-spacing: .3px; padding: 3px 7px; border-radius: 5px; background: #ddf8ee; color: #127c5c; }
+.wx-controls { display: flex; align-items: center; gap: 8px; flex: 0 1 470px; min-width: 260px; }
+.wx-search { position: relative; flex: 1; min-width: 0; }
+.wx-search .search-box { min-width: 0; }
+.wx-clear { border: 0; background: none; color: #8aa0b5; display: grid; place-items: center; padding: 2px; }
+.wx-locate.on { background: #e8f3ff; color: #1e65a8; border-color: #cfe3f6; }
+.wx-results { position: absolute; top: calc(100% + 5px); left: 0; right: 0; z-index: 1100; list-style: none; margin: 0; padding: 5px; background: #fff; border: 1px solid #dce7f1; border-radius: 11px; box-shadow: 0 14px 30px rgba(36, 71, 109, .16); max-height: 320px; overflow-y: auto; }
+.wx-results button { width: 100%; display: flex; align-items: flex-start; gap: 8px; text-align: left; border: 0; background: transparent; padding: 8px 9px; border-radius: 8px; color: #3d5e7e; }
+.wx-results button:hover, .wx-results button:focus-visible { background: #eef7ff; }
+.wx-results button svg { margin-top: 3px; color: #6592bd; flex-shrink: 0; }
+.wx-results span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.wx-results strong { font-size: 14px; color: #274765; }
+.wx-results small { font-size: 12px; color: #8294a6; }
+.wx-results-note { padding: 9px 10px; font-size: 13px; color: #8294a6; }
+.wx-notice { display: flex; align-items: center; gap: 7px; margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: #fff8ec; color: #7a4d06; font-size: 13px; }
+.wx-notice svg { flex-shrink: 0; }
+.wx-empty { padding: 26px 8px 12px; text-align: center; color: #8a9bac; font-size: 14px; }
+.wx-empty button { margin-left: 6px; }
+
+.wx-body { display: grid; grid-template-columns: minmax(230px, .9fr) minmax(0, 1.5fr) minmax(0, 1.4fr); gap: 16px; align-items: center; margin-top: 14px; transition: opacity .2s; }
+.wx-body.is-loading { opacity: .6; }
+.wx-now { display: flex; align-items: center; gap: 14px; }
+.wx-now-icon { width: 74px; height: 74px; border-radius: 20px; display: grid; place-items: center; flex-shrink: 0; background: linear-gradient(145deg, #fff3cf, #ffe2a8); color: #e08a12; }
+.wx-now-icon.night { background: linear-gradient(145deg, #e1e6fb, #c4cdf1); color: #44508f; }
+.wx-temp { font: 800 46px/1 Manrope, sans-serif; letter-spacing: -2px; color: #173858; }
+.wx-temp sup { font-size: 18px; letter-spacing: 0; margin-left: 2px; color: #58728d; }
+.wx-condition { display: block; font-size: 15px; color: #274765; margin-top: 5px; }
+.wx-sub { display: block; font-size: 12px; color: #8294a6; margin-top: 3px; }
+.wx-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.wx-metrics > div { display: flex; align-items: flex-start; gap: 7px; padding: 9px 10px; border-radius: 10px; background: #f4f8fc; min-width: 0; }
+.wx-metrics > div > svg { color: #6592bd; flex-shrink: 0; margin-top: 2px; }
+.wx-metrics span { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.wx-metrics small { font-size: 11px; color: #8a9bad; white-space: nowrap; }
+.wx-metrics strong { display: flex; align-items: center; gap: 3px; font-size: 13px; color: #2c4b6a; white-space: nowrap; }
+.wx-wind-arrow { color: #2f83d6; }
+.wx-hours { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 3px; }
+.wx-hour { flex: 1 0 50px; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 4px; border-radius: 10px; background: #f4f8fc; color: #5a7896; }
+.wx-hour small { font-size: 11px; color: #8a9bad; }
+.wx-hour strong { font-size: 14px; color: #274765; }
+.wx-hour span { display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: #8a9bad; }
+.wx-hour span.wet { color: #1e65a8; font-weight: 800; }
+.wx-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding-top: 10px; border-top: 1px solid #edf1f5; font-size: 12px; color: #8294a6; }
+.wx-imd { display: inline-flex; align-items: center; gap: 7px; color: #3f5a74; font-weight: 600; }
+.wx-updated { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; }
+
+@media (max-width: 1200px) {
+  .wx-body { grid-template-columns: minmax(220px, .8fr) minmax(0, 1.6fr); }
+  .wx-hours { grid-column: 1 / -1; }
+}
+@media (max-width: 780px) {
+  .wx-controls { flex-basis: 100%; min-width: 0; }
+  .wx-body { grid-template-columns: 1fr; }
+  .wx-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wx-updated { margin-left: 0; }
+}
+.map-canvas { isolation: isolate; } /* keep Leaflet z-indexes from covering the weather search dropdown */

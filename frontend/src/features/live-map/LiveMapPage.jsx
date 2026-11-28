@@ -7,6 +7,7 @@ import EventDetails from '../../components/EventDetails';
 import EventList from '../../components/EventList';
 import StateTreemap from '../../components/StateTreemap';
 import OfficialAlertsPanel from './OfficialAlertsPanel';
+import LiveWeatherCard from './LiveWeatherCard';
 import { isPriority, needsReview, isVerified, normalizeSeverity, severityRank, normalizeVerification, VERIFICATION } from '../../constants/severity';
 
 const ALL_TYPES = 'All event types';
@@ -95,6 +96,8 @@ export default function LiveMapPage({
 
   return (
     <div className="page-stack">
+      <LiveWeatherCard imd={imd} />
+
       <div className="filter-toolbar">
         <label className="search-box">
           <Search size={17} />

@@ -169,3 +169,17 @@ export function summarizeImd(warnings) {
   }
   return { red, orange, yellow, priority: red + orange };
 }
+
+/** Today's (Day 1) IMD warning for a single place, trying each name given
+ *  (e.g. city then district). Used by the live weather card. */
+export function imdAlertForPlace(warnings, names) {
+  const index = indexWarnings(warnings);
+  if (!index.length) return null;
+  const cache = new Map();
+  for (const name of names) {
+    if (!name) continue;
+    const alert = findAlert(index, name, null, cache);
+    if (alert) return alert;
+  }
+  return null;
+}

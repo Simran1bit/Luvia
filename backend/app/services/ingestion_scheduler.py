@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from backend.app.ingestion.live_pipeline import INGESTORS
+from backend.app.services.retention import run_retention
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +43,18 @@ def _run(name: str) -> None:
         logger.exception("Ingestion job %s failed.", name)
 
 
+def _run_retention() -> None:
+    try:
+        report = run_retention(apply=True)
+        logger.info("Data retention complete: %s", report["steps"])
+    except Exception:
+        logger.exception("Data retention job failed.")
+
+
+def retention_enabled() -> bool:
+    return os.getenv("LUVIA_RETENTION_ENABLED", "true").strip().lower() not in ("0", "false", "no")
+
+
 def ingestion_enabled() -> bool:
     return os.getenv("LUVIA_INGESTION_ENABLED", "true").strip().lower() not in ("0", "false", "no")
 
@@ -65,6 +78,18 @@ def start_ingestion_scheduler() -> None:
             max_instances=1,
             coalesce=True,
             next_run_time=now + timedelta(seconds=delay),
+        )
+
+    if retention_enabled():
+        scheduler.add_job(
+            _run_retention,
+            trigger="cron",
+            hour=3,
+            minute=30,  # 03:30 IST, a quiet hour
+            id="data_retention",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
         )
 
     scheduler.start()
