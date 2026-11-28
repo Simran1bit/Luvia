@@ -101,6 +101,12 @@ class SuccessfulFakeResult:
     def all(self):
         return self.row or []
 
+    def one(self):
+        return self.row
+
+    def __iter__(self):
+        return iter(self.row or [])
+
     def scalar_one(self):
         return 0.0
 
@@ -124,6 +130,16 @@ class SuccessfulFakeConnection:
                 ),
                 "event_latitude": 28.461295,
                 "event_longitude": 77.025866,
+            })
+
+        # The event's current assessment, read by reassess_event().
+        if "SELECT event_type, severity" in sql:
+            return SuccessfulFakeResult({
+                "event_type": "weather_observation",
+                "severity": "low",
+                "verification_status": "unverified",
+                "credibility_score": None,
+                "risk_reasons": [],
             })
 
         # Simulate one mock source with matching evidence.
@@ -169,8 +185,11 @@ def test_verification_saves_existing_event(monkeypatch):
 
     body = response.json()
     assert body["event_id"] == 6
-    assert body["status"] == "needs_review"
+    # A mock source cannot be cross-checked, so the event keeps its own status;
+    # the confidence falls back to the time/place consistency score.
+    assert body["status"] == "unverified"
     assert body["confidence"] == 0.5
+    assert body["checks"] == []
 
     
     # Check that both database writes were attempted.
@@ -192,7 +211,7 @@ def test_verification_saves_existing_event(monkeypatch):
     assert len(event_updates) == 1
 
 
-def test_event_without_sources_needs_review(monkeypatch):
+def test_event_without_sources_stays_unverified(monkeypatch):
     # Create a fake database that returns an existing event.
     fake_engine = SuccessfulFakeEngine()
     monkeypatch.setattr(
@@ -225,7 +244,7 @@ def test_event_without_sources_needs_review(monkeypatch):
     assert response.status_code == 200
 
     body = response.json()
-    assert body["status"] == "needs_review"
+    assert body["status"] == "unverified"
     assert body["confidence"] == 0.0
     assert body["evidence"]["source_score"] == 0.0
     assert body["evidence"]["corroboration_score"] == 0.0

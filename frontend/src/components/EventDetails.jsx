@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { X, MapPin, Clock3, ShieldCheck, ExternalLink, FileSearch, AlertTriangle, LoaderCircle } from 'lucide-react';
 import { getEventDetails } from '../services/eventService';
+import SourceEvidence from './SourceEvidence';
+import EventImagery from './EventImagery';
 
 function dateLabel(value) {
   if (!value) return 'Timestamp unavailable';
@@ -56,7 +58,9 @@ export default function EventDetails({ event, onClose, onVerify, mode = 'demo' }
 
   return <aside className="detail-card">
     <div className="detail-top"><span className="eyebrow">INCIDENT INTELLIGENCE</span><button className="icon-button" onClick={onClose} aria-label="Close details"><X size={17}/></button></div>
-    <div className="detail-visual"><div className="rain-illustration"><CloudArt/></div><span className="demo-overlay">{record.demo ? 'SYNTHETIC DEMO RECORD' : 'BACKEND EVENT RECORD'}</span></div>
+    {record.demo
+      ? <div className="detail-visual"><div className="rain-illustration"><CloudArt/></div><span className="demo-overlay">SYNTHETIC DEMO RECORD</span></div>
+      : <EventImagery event={record}/>}
     <div className="detail-title-row"><div><h2>{record.title || record.event_type}</h2><p className="detail-location"><MapPin size={14}/>{record.city || 'Location unavailable'}, {record.state || 'State unavailable'}</p></div><span className={`status-pill ${record.severity || 'unknown'}`}>{record.severity || 'unknown'}</span></div>
     <div className="detail-facts">
       <div><Clock3/><span><small>Reported time</small><strong>{dateLabel(record.timestamp)}</strong></span></div>
@@ -66,20 +70,15 @@ export default function EventDetails({ event, onClose, onVerify, mode = 'demo' }
     </div>
     {(record.risk_reasons?.length > 0 || record.imd_alert) && <div className="risk-block"><div className="evidence-heading"><h3>Why this is flagged</h3>{record.imd_alert && <span className={`imd-pill ${record.imd_alert.color}`}>IMD {record.imd_alert.color}</span>}</div><ul>{record.risk_reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>{record.imd_alert?.description && <p className="risk-desc">{record.imd_alert.description}</p>}<small>Severity and review status are derived from official IMD district warnings and stored backend classification. They are triage signals, not confirmation.</small></div>}
     {record.description && <div className="evidence-block"><div className="evidence-heading"><h3>Description</h3></div><p>{record.description}</p></div>}
-    <div className="evidence-block"><div className="evidence-heading"><h3>Evidence & sources</h3><span className="evidence-count">{linkedSources.length || record.source_url || record.evidence_url ? 'Available' : 'None linked'}</span></div>
+    <div className="evidence-block"><div className="evidence-heading"><h3>Evidence & sources</h3><span className="evidence-count">{sources.length ? `${sources.length} source${sources.length > 1 ? 's' : ''}` : linkedSources.length || record.source_url || record.evidence_url ? 'Available' : 'None linked'}</span></div>
       {detailLoading && <p className="detail-loading"><LoaderCircle size={14} className="spin"/> Loading source records…</p>}
       {detailError && <p className="detail-error">Could not load additional source details: {detailError}</p>}
-      {record.source && <div className="source-row"><span className="source-avatar">S</span><span><strong>{record.source}</strong><small>Source label supplied by data</small></span></div>}
+      {record.source && !sources.length && <div className="source-row"><span className="source-avatar">S</span><span><strong>{record.source}</strong><small>Source label supplied by data</small></span></div>}
       {record.source_url && <a className="source-link" href={record.source_url} target="_blank" rel="noreferrer">Open original source <ExternalLink size={14}/></a>}
       {record.evidence_url && <a className="source-link" href={record.evidence_url} target="_blank" rel="noreferrer">Open evidence media <ExternalLink size={14}/></a>}
-      {sources.map((source, index) => <div className="source-record" key={source.source_id ?? `${source.source_name || 'source'}-${index}`}>
-        <strong>{source.source_name || source.source_type || 'Source record'}</strong>
-        <small>Source type: {source.source_type || 'Not supplied'}{source.source_timestamp ? ` · ${dateLabel(source.source_timestamp)}` : ''}</small>
-        {source.source_url ? <a className="source-link" href={source.source_url} target="_blank" rel="noreferrer">Open original source <ExternalLink size={14}/></a> : <small>No source URL supplied by the backend.</small>}
-        {source.raw_content && <p>{source.raw_content}</p>}
-      </div>)}
+      {sources.length > 0 && <SourceEvidence sources={sources} dateLabel={dateLabel}/>}
       {!record.source_url && !record.evidence_url && linkedSources.length === 0 && !sources.length && !detailLoading && <div className="no-evidence">No source URL or evidence media is available for this record.</div>}
-      <p className="evidence-caveat">A linked post or video is supporting material, not automatic proof of the claimed location or event.</p>
+      {(record.source_url || record.evidence_url || linkedSources.length > 0) && <p className="evidence-caveat">A linked post or video is supporting material, not automatic proof of the claimed location or event.</p>}
     </div>
     <button className="primary-button full-button" onClick={handleVerify} disabled={!canVerify || verifyLoading}>{verifyLoading ? 'Submitting…' : 'Run backend verification'} {verifyLoading ? <LoaderCircle size={16} className="spin"/> : <ShieldCheck size={16}/>}</button>
     {mode === 'demo' || record.demo ? <small className="disabled-note">Verification actions are disabled for synthetic demo records.</small> : <small className="disabled-note">This sends POST /verify?event_id=… to your backend after confirmation.</small>}

@@ -95,6 +95,8 @@ def norm_status(v) -> str:
     k = str(v or "").strip().lower().replace(" ", "_").replace("-", "_")
     if "unverif" in k or k in ("", "unknown", "none", "null"):
         return "unverified"
+    if "corroborat" in k:
+        return "corroborated"
     if "review" in k:
         return "needs_review"
     if "pend" in k:
@@ -186,7 +188,8 @@ def main(argv: list[str] | None = None) -> int:
         cur_status = norm_status(row[cols["status"]])
         cur_sev = norm_sev(row[cols["severity"]])
         before[(cur_sev, cur_status)] += 1
-        if cur_status in ("verified", "rejected"):
+        # verified / corroborated come from cross-source checks; never re-classify them here.
+        if cur_status in ("verified", "rejected", "corroborated"):
             after[(cur_sev, cur_status)] += 1
             continue
 

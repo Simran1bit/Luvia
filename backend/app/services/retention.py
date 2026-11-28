@@ -17,7 +17,7 @@ Policy (all values configurable through environment variables):
 
 "Notable" = a measured hazard (event_type other than weather_observation),
 high/critical severity, any review/verification status other than
-'unverified', or a manual /verify assessment. When thinning, the reading kept
+'unverified' or 'corroborated' (routine readings that sources agree on), or a manual /verify assessment. When thinning, the reading kept
 in each bucket is the one with the most sources (e.g. Open-Meteo + METAR).
 
 Only events whose sources are *all* live (OPEN_METEO, METAR, IMD_STATION) are
@@ -54,7 +54,7 @@ NOTABLE = """
     (
         COALESCE(e.event_type, '') <> 'weather_observation'
         OR LOWER(COALESCE(e.severity, '')) IN ('high', 'critical')
-        OR LOWER(COALESCE(e.verification_status, 'unverified')) NOT IN ('unverified', '')
+        OR LOWER(COALESCE(e.verification_status, 'unverified')) NOT IN ('unverified', 'corroborated', '')
         OR EXISTS (SELECT 1 FROM verification v WHERE v.event_id = e.event_id)
     )
 """

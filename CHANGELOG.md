@@ -5,6 +5,191 @@ Newest entries first. Each entry says **what** changed, **why**, and **where in 
 
 ---
 
+## 2026-11-28 — Real verification: radar rain check, satellite imagery and the "Corroborated" status
+
+### Why
+
+Almost every live event stayed **Unverified**, even when the airport (METAR) and the weather model (Open-Meteo) agreed.
+
+- **Old rule:** `severity.decide()` only gives `verified` when an official IMD orange or red warning matches a measured hazard.
+- **Manual `/verify`:** it only scored how close the sources were in time and place. It never compared what they measured.
+- **Details panel:** it showed a cartoon placeholder, "BACKEND EVENT RECORD", instead of anything real.
+
+### New status: `corroborated`
+
+**What it means:** a routine reading confirmed by independent sources. `verified` stays reserved for real hazards.
+
+**Source roles:**
+
+| Role | Sources |
+|---|---|
+| model | `OPEN_METEO` |
+| station | `METAR` / `IMD_STATION` |
+| radar | `IMD_RADAR` |
+
+The rules are in `backend/app/ai/corroboration.py`.
+
+**Checks:**
+
+| Check | Compared | Agree if |
+|---|---|---|
+| Temperature | station vs model | within 2.5 °C |
+| Humidity | station vs model | within 15 % (METAR humidity from dew point) |
+| Wind | station vs model | within 10 km/h |
+| Rain | every pair of model, station and radar | wet/dry match |
+
+- **Rain readings counted as "uncertain" and not compared:**
+  - model rain from 0.1 to 0.5 mm
+  - isolated radar echoes
+- **Pressure is not compared:** airports report QNH and the model reports sea-level pressure. They differ legitimately at high stations such as Leh.
+
+**Status rules,** applied on top of `decide()`:
+- **`verified`:**
+  - the existing IMD rule, **or**
+  - a measured rain or thunderstorm hazard of medium or higher, confirmed by radar showing heavy rain, with nothing disagreeing
+- **`corroborated`:**
+  - the status would otherwise be `unverified`
+  - at least 2 independent roles
+  - at least 2 comparable checks, all agreeing
+
+  Confidence 0.7.
+- **When sources disagree:** medium or worse becomes `needs_review`. Low stays `unverified`. Either way the disagreement is written as a reason, for example "Cross-check: sources disagree on temperature — airport VABB 30.0 °C vs Open-Meteo model 27.4 °C".
+- **Re-running:** reasons starting with `Cross-check:` are replaced each run, so re-running is idempotent. `verified` is never downgraded.
+
+**Where it runs:**
+- in the live pipeline, after a METAR attaches and after radar attaches
+- in **`POST /verify`**, which now reaches its verdict from these checks. Its timing, distance and credibility scores are still computed and stored as supporting numbers. The response gains `checks` and `reasons`.
+
+Both go through `reassess_event()` in `services/event_persistence.py`.
+
+**First result, last 3 hours:** 51 corroborated events. Disagreements stayed visible, for example:
+- Mumbai: airport 30.0 °C vs model 27.4 °C
+- Panaji: wind 14.8 vs 4.0 km/h
+
+### Automatic radar rain check (`IMD_RADAR` source)
+
+**Source:** IMD Doppler weather radar images at `https://mausam.imd.gov.in/Radar/caz_<code>.gif` (MAX_Z composite, about every 10 min).
+- **Why:** IMD publishes radar only as images, and only the latest one. There is no data API.
+- **Stations:** 31 station codes respond, listed in `backend/app/ingestion/radar_stations.py` with site coordinates.
+
+**How the image is read** (`backend/app/ingestion/adapters/imd_radar_adapter.py`):
+- **Layout:** only the standard **880×720** layout is analysed: Agartala, Bhopal, Delhi, Goa, Hyderabad, Jaipur, Karaikal, Mohanbari, Nagpur and Paradip. The other stations use 15 different layouts; they are shown in the dashboard but not analysed. Patiala and Patna are skipped automatically.
+- **Radar panel:** the bottom-left square, found from its solid black right-hand border. That's 519 px for most stations and 597 px for Hyderabad. The radar is at the centre, and the panel covers 250 km each way.
+- **dBZ legend:** read from every image at x = 790, y = 375 (60 dBZ) to 615 (20 dBZ), because stations use different colours. Greys and white are ignored.
+- **Timestamp:** the bitmap "HH:MM:SSZ" is read by exact template matching (`TIME_GLYPHS`).
+  - **Why not the HTTP time:** the server sends the same `Last-Modified` for every station, while some images are weeks old. On 2026-11-28 Goa's image was from 5 Nov and Delhi's from 26 Nov.
+  - **Date check:** the date line is compared across stations. One that differs from the majority is stale.
+  - **Age limit:** images older than 60 min are not used.
+  - **The digit "9":** never appeared in any sample, so its template is "6" rotated 180°. An unknown glyph means the image is not used; it is never a guess.
+- **Rain at a city:**
+  - **Circle:** a 10 km circle around the city.
+  - **Ignored:** pixels within 4 km of the radar (ground clutter and the site marker).
+  - **Echo pixels:** a pixel only counts if at least 3 of its 8 neighbours are also echoes. This removes map icons, single pixels and the thin interference lines seen on the Karaikal image.
+  - **Classes:**
+    - echoes over less than 2 % of the circle, or below 20 dBZ: "none"
+    - 2 to 5 % of the circle: "isolated" (not conclusive)
+    - otherwise by the 90th-percentile dBZ: light (under 30), moderate (under 40), heavy (under 50) or intense (50 and over)
+- **Storage:** the result is attached to the city's current Open-Meteo event as a source row with `source_name='IMD_RADAR'`. Its coordinates are the radar site, and `raw_content` holds station, image time, max/p90 dBZ, echo fraction, distance and rain class. **Images are never stored.**
+- **Schedule:** it runs in the 15-minute `observations` job, after METAR, or by hand with `python -m backend.app.ingestion.run_live --source radar`.
+- **First live run:** 8 stations usable (Delhi and Goa rejected as stale), radar attached to 12 cities. Nagpur, Jaipur, Bhubaneswar and Tiruchirappalli became corroborated by airport, model and radar.
+
+### Real imagery in the Incident Intelligence panel
+
+`frontend/src/components/EventImagery.jsx` replaces the placeholder for live records. Demo records keep the illustration. It loads straight from public image services with no key:
+
+| Tab | Source | Time shown |
+|---|---|---|
+| **Radar** | Nearest IMD radar within 200 km (`frontend/src/constants/radarStations.js`) | Latest image. Only shown for events up to 3 h old; its time is printed on the image. A 10-minute cache-buster beats IMD's 7-day cache header. |
+| **Satellite** | EUMETSAT EUMETView WMS, Meteosat Indian Ocean coverage (`msg_iodc:rgb_naturalenhncd` by day, `msg_iodc:ir108` by night), plus the `backgrounds:ne_10m_coastline` overlay; ±3° around the city | **The event's own 15-minute slot.** Archive goes back to 2020. |
+| **True colour** | NASA GIBS WMS, `VIIRS_NOAA20_CorrectedReflectance_TrueColor`, ±2° | The day's single daytime pass |
+
+The satellite tabs have a centre marker on the city. Each tab has a caption with source and time, and an "Open full image" link. A tab whose image fails to load is hidden.
+
+### Evidence panel and dashboard
+
+- **`SourceEvidence.jsx`:**
+  - **Radar card:** "IMD Doppler radar — Nagpur", badged **Measured**, showing rain class, strongest echo, echo area and image time.
+  - **Agreement table:** now has Station, Model and Radar columns and a **Rain** row. It uses the backend's checks and tolerances; pressure was removed to match.
+- **Status on the frontend:**
+  - `corroborated` added to `constants/severity.js` (blue)
+  - status filter
+  - map ring and legend
+  - event list icon
+  - Verification page chip
+  - Verified stat card's subtitle, which now counts corroborated readings
+- **Retention:** `corroborated` is treated as routine (like `unverified`), so these readings are not kept for 365 days.
+- **`run_enrich_events.py`:** no longer re-classifies `corroborated` events.
+
+### Dependencies, tests and data
+
+- **New dependency:** `pillow`, for reading radar GIFs.
+- **New test file:** `tests/test_radar_corroboration.py`, 13 tests, using real radar fixtures in `tests/fixtures/radar/`:
+  - Nagpur dry
+  - Hyderabad with the wider panel
+  - Goa stale
+  - a painted 45 dBZ patch read as "heavy"
+  - the corroboration rule cases
+- **Updated:** `tests/test_verification.py` for the new `/verify` verdict.
+- **Total:** 60 offline tests pass.
+- **Existing data:** events from the last 3 hours with both an airport and the model were re-checked once.
+
+---
+
+## 2026-11-28 — Removed the map popup's "View details" button
+
+**Why:** clicking a map marker already selects the event and fills the Incident Intelligence panel, so the popup's **View details** button had nothing left to do. It first re-selected the same event; a later attempt to scroll to the details panel only appeared to close the popup.
+
+**Change:** the button is removed. The popup keeps its summary (title, place, severity, status, IMD alert, report count) and closes with the **×** in its top-right corner.
+
+**Files:** `frontend/src/components/IndiaMap.jsx`. The temporary `.detail-card.flash` styles were also removed from `risk-additions.css`.
+
+---
+
+## 2026-11-28 — Readable "Evidence & sources" in the event details panel
+
+### Why
+
+Each source row printed its stored `raw_content` as raw JSON: METAR fields, the encoded METAR string and Open-Meteo's model variables. That meant nothing to a reader. The badge also said "None linked" even when two sources were attached.
+
+### What
+
+`frontend/src/components/SourceEvidence.jsx` (new) parses `raw_content` and shows each source as a card:
+
+- **What it is:**
+  - METAR is shown as **Measured**, under the airport name and ICAO code.
+  - Open-Meteo is shown as **Model estimate**.
+  - IMD stations are shown as **Official station**.
+
+  Each card has one line explaining how that source works.
+- **Readings in plain units:**
+  - temperature
+  - humidity (calculated from the METAR dew point)
+  - wind with compass direction ("variable" for `VRB`)
+  - gusts
+  - visibility (statute miles converted to km)
+  - pressure
+  - rain over 1 h and 24 h
+  - cloud cover
+  - weather in words. METAR codes like `+TSRA BR` become "Heavy thunderstorm with rain, mist", and Open-Meteo WMO codes become "Clear sky" and so on.
+- **"Do the sources agree?" check:** when an event has both a measured station and a model reading, a small table compares temperature (±2.5 °C), humidity (±15 %), wind (±10 km/h) and pressure (±4 hPa), and says whether they agree. This is the independent cross-check behind LUVIA's verification.
+  - Disagreement is shown honestly. For example, at high-altitude stations like Leh, the airport's pressure and the model's sea-level pressure differ.
+- **Links:**
+  - METAR cards link to the station's recent reports on aviationweather.gov.
+  - Open-Meteo cards link to its documentation.
+- **Original data:** still available for experts, folded under "Original METAR code" or "Original model values".
+- **Count badge:** now shows the number of sources, for example "2 sources".
+- **Caveat:** "A linked post or video…" only appears when a link actually exists.
+
+Free-text sources such as mock data, CSV imports and manual reports still show their text as before.
+
+**Files:**
+
+- `frontend/src/components/SourceEvidence.jsx` (new)
+- `frontend/src/components/EventDetails.jsx`
+- `frontend/src/styles/risk-additions.css`: `.source-card`, `.agreement`
+
+---
+
 ## 2026-11-28 — Live weather card (your location or any place)
 
 ### What

@@ -8,11 +8,11 @@ import EventList from '../../components/EventList';
 import StateTreemap from '../../components/StateTreemap';
 import OfficialAlertsPanel from './OfficialAlertsPanel';
 import LiveWeatherCard from './LiveWeatherCard';
-import { isPriority, needsReview, isVerified, normalizeSeverity, severityRank, normalizeVerification, VERIFICATION } from '../../constants/severity';
+import { isPriority, needsReview, isVerified, isCorroborated, normalizeSeverity, severityRank, normalizeVerification, VERIFICATION } from '../../constants/severity';
 
 const ALL_TYPES = 'All event types';
 const ALL_STATUSES = 'All statuses';
-const STATUS_OPTIONS = ['verified', 'needs_review', 'pending', 'unverified'];
+const STATUS_OPTIONS = ['verified', 'corroborated', 'needs_review', 'pending', 'unverified'];
 const pretty = (s) => String(s).replaceAll('_', ' ');
 
 const eventKey = (e, index) => e.incident_id ?? e.event_id ?? e.id ?? `${e.city}-${e.timestamp}-${index}`;
@@ -75,7 +75,8 @@ export default function LiveMapPage({
       records: all.length,
       priorityEvents: all.filter((e) => isPriority(e.severity)).length,
       review: all.filter((e) => needsReview(e.verification_status)).length,
-      verified: all.filter((e) => isVerified(e.verification_status)).length
+      verified: all.filter((e) => isVerified(e.verification_status)).length,
+      corroborated: all.filter((e) => isCorroborated(e.verification_status)).length
     };
   }, [events]);
 
@@ -209,7 +210,7 @@ export default function LiveMapPage({
         <StatCard label="Weather observations" value={totals.observations} tone="blue" sub={mode === 'demo' ? 'Synthetic demo records' : 'Live readings in the loaded window'} />
         <StatCard label="High priority" value={highValue} tone="red" sub={highSub} />
         <StatCard label="Needs review" value={totals.review} tone="amber" sub="High-severity or awaiting assessment" />
-        <StatCard label="Verified" value={totals.verified} tone="green" sub="Confirmed by 2+ independent sources" />
+        <StatCard label="Verified" value={totals.verified} tone="green" sub={`Hazards confirmed by IMD or radar · ${totals.corroborated} readings corroborated by independent sources`} />
       </div>
 
       <div className="main-dashboard-grid">

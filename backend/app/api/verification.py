@@ -1,10 +1,18 @@
 
-"""Calculate event confidence from available source evidence."""
+"""Re-assess one event from its stored source evidence.
+
+The verdict comes from ``reassess_event``: it compares what the independent
+sources (model, airport station, radar) actually measured. Timing, distance and
+credibility scores are still computed and stored as supporting numbers.
+"""
+
+import json
 
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import text
 
 from backend.app.database import engine
+from backend.app.services.event_persistence import reassess_event
 
 router = APIRouter(prefix="/verify", tags=["Verification"])
 
@@ -149,13 +157,13 @@ def verify_event(event_id: int):
             + corroboration_score * 0.30
         )
 
-        # These are heuristic statuses, not proof of truth.
-        if final_score >= 0.85:
-            status = "verified"
-        elif final_score >= 0.60:
-            status = "probable"
-        else:
-            status = "needs_review"
+        # The status comes from comparing what the independent sources actually
+        # measured (backend/app/ai/corroboration.py), not from the scores above,
+        # which only show that the sources are close in time and place.
+        assessment = reassess_event(connection, event_id)
+        status = assessment["status"]
+        if assessment["confidence"] is not None:
+            final_score = float(assessment["confidence"])
 
         # Save or refresh the current assessment for this event.
         connection.execute(
@@ -191,29 +199,15 @@ def verify_event(event_id: int):
                 "final_score": final_score,
                 "status": status,
                 "evidence_summary": (
-                    '{"source_count": ' + str(len(sources))
-                    + ', "timestamp_samples": ' + str(len(temporal_scores))
-                    + ', "spatial_samples": ' + str(len(spatial_scores))
-                    + ', "credible_source_samples": '
-                    + str(len(credibility_values))
-                    + ', "independent_source_types": '
-                    + str(len(distinct_types)) + '}'
+                    json.dumps({
+                        "source_count": len(sources),
+                        "timestamp_samples": len(temporal_scores),
+                        "spatial_samples": len(spatial_scores),
+                        "credible_source_samples": len(credibility_values),
+                        "independent_source_types": len(distinct_types),
+                        "checks": assessment["checks"],
+                    }, default=str)
                 ),
-            },
-        )
-
-        # Keep the event's summary fields synchronized with verification.
-        connection.execute(
-            text("""
-                UPDATE events
-                SET credibility_score = :score,
-                    verification_status = :status
-                WHERE event_id = :event_id
-            """),
-            {
-                "score": final_score,
-                "status": status,
-                "event_id": event_id,
             },
         )
 
@@ -227,4 +221,6 @@ def verify_event(event_id: int):
             "source_score": round(source_score, 4),
             "corroboration_score": round(corroboration_score, 4),
         },
+        "checks": assessment["checks"],
+        "reasons": assessment["reasons"],
     }

@@ -179,3 +179,41 @@ def save_event(event: dict, connection=None) -> int:
     )
 
     return event_id
+
+
+def load_sources(connection, event_id: int) -> list[dict]:
+    """All source rows of one event (as dicts)."""
+    return [dict(row) for row in connection.execute(
+        text("""
+            SELECT source_id, source_type, source_name, raw_content, source_timestamp,
+                   latitude, longitude, credibility_score
+            FROM sources WHERE event_id = :event_id ORDER BY source_id
+        """),
+        {"event_id": event_id},
+    ).mappings()]
+
+
+def reassess_event(connection, event_id: int) -> dict:
+    """Re-run the cross-source check for one event and store the new assessment.
+
+    Idempotent: earlier cross-check reasons are replaced, and a previous
+    'corroborated' status is recomputed from scratch.
+    """
+    from backend.app.ai.corroboration import apply_rules, corroborate, strip_cross_check
+
+    event = connection.execute(
+        text("""
+            SELECT event_type, severity, verification_status, credibility_score, risk_reasons
+            FROM events WHERE event_id = :event_id
+        """),
+        {"event_id": event_id},
+    ).mappings().one()
+
+    result = corroborate(load_sources(connection, event_id))
+    status, confidence, extra = apply_rules(
+        event["verification_status"], event["severity"], event["event_type"],
+        event["credibility_score"], result,
+    )
+    reasons = strip_cross_check(event["risk_reasons"]) + extra
+    update_assessment(connection, event_id, event["severity"], status, confidence, reasons)
+    return {"status": status, "confidence": confidence, "reasons": reasons, **result}

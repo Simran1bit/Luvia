@@ -35,6 +35,8 @@ export const maxSeverity = (a, b) => (severityRank(a) >= severityRank(b) ? norma
 export const VERIFICATION = {
   verified:     { label: 'Verified',     rank: 3, color: '#14966e' },
   needs_review: { label: 'Needs review', rank: 2, color: '#e99a1a' },
+  // Routine reading confirmed by independent sources (airport station / radar vs model).
+  corroborated: { label: 'Corroborated', rank: 0.5, color: '#2f83d6' },
   pending:      { label: 'Pending',      rank: 1, color: '#e99a1a' },
   unverified:   { label: 'Unverified',   rank: 0, color: '#64748b' },
   rejected:     { label: 'Rejected',     rank: -1, color: '#94a3b8' }
@@ -45,6 +47,7 @@ export function normalizeVerification(value) {
   if (!key || key === 'unknown' || key === 'none' || key === 'null') return 'unverified';
   if (VERIFICATION[key]) return key;
   if (key.includes('unverif')) return 'unverified';
+  if (key.includes('corroborat')) return 'corroborated';
   if (key.includes('review')) return 'needs_review';
   if (key.includes('pend')) return 'pending';
   if (key.includes('verif')) return 'verified';
@@ -53,6 +56,7 @@ export function normalizeVerification(value) {
 }
 
 export const isVerified = (v) => normalizeVerification(v) === 'verified';
+export const isCorroborated = (v) => normalizeVerification(v) === 'corroborated';
 export const needsReview = (v) => ['needs_review', 'pending'].includes(normalizeVerification(v));
 
 // ---- IMD district-warning feed -------------------------------------

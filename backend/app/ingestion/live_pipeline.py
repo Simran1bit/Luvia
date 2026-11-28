@@ -17,16 +17,18 @@ from sqlalchemy import text
 
 from backend.app.ai.severity import SEVERITY_RANK, decide
 from backend.app.database import engine
+from backend.app.ingestion.adapters.imd_radar_adapter import classify_rain, fetch_radar_images, rain_at
 from backend.app.ingestion.adapters.imd_station_adapter import fetch_imd_station_observations
 from backend.app.ingestion.adapters.imd_warning_adapter import fetch_imd_district_warnings
 from backend.app.ingestion.adapters.metar_adapter import fetch_metar_observations
 from backend.app.ingestion.adapters.open_meteo_adapter import fetch_india_weather
 from backend.app.ingestion.adapters.sachet_adapter import fetch_sachet_alerts
-from backend.app.ingestion.locations import find_location
+from backend.app.ingestion.locations import INDIAN_LOCATIONS, find_location
+from backend.app.ingestion.radar_stations import nearest_radar
 from backend.app.ingestion.normalizer import normalize_weather_event
 from backend.app.ingestion.validator import validate_weather_event
 from backend.app.services.event_persistence import (
-    attach_source, find_event_near, find_existing, save_event, update_assessment,
+    attach_source, find_event_near, find_existing, reassess_event, save_event, update_assessment,
 )
 from backend.app.services.imd_matching import find_alert, load_imd_index_from_db
 from backend.app.services.imd_warning_persistence import save_imd_warnings
@@ -53,7 +55,7 @@ HAZARD_TITLES = {
     "thunderstorm": "Thunderstorm",
     "snow": "Snowfall",
 }
-STATUS_RANK = {"unverified": 0, "needs_review": 1, "verified": 2}
+STATUS_RANK = {"unverified": 0, "corroborated": 0, "needs_review": 1, "verified": 2}
 
 
 def _summary(source, fetched=0, failures=(), **counts):
@@ -214,6 +216,7 @@ def ingest_metar():
                 if near:
                     attach_source(connection, near, event)
                     _merge_into_event(connection, near, event)
+                    reassess_event(connection, near)
                     attached += 1
                 else:
                     save_event(event, connection)
@@ -224,6 +227,66 @@ def ingest_metar():
     return _summary(
         "METAR", len(rows), failures,
         attached=attached, standalone=standalone, skipped=skipped, invalid=invalid,
+    )
+
+
+def ingest_radar():
+    """Read rain from IMD radar images and attach it to each city's current event.
+
+    Only stations whose image layout and timestamp can be read automatically
+    are used (see radar_stations.py); stale or unreadable images are skipped.
+    The images are not stored - only the numbers, as an ``IMD_RADAR`` source.
+    """
+    images, failures = fetch_radar_images()
+    attached = already = no_event = out_of_range = 0
+
+    for location in INDIAN_LOCATIONS:
+        lat, lon = location["latitude"], location["longitude"]
+        near = nearest_radar(lat, lon, auto_only=True)
+        radar = images.get(near[0]["code"]) if near else None
+        if radar is None:
+            continue
+        stats = rain_at(radar, lat, lon)
+        if stats is None:
+            out_of_range += 1
+            continue
+
+        station = near[0]
+        taken = radar.image_time.isoformat()
+        try:
+            with engine.begin() as connection:
+                event_id = find_event_near(connection, location["location_name"], taken, window_minutes=30)
+                if not event_id:
+                    no_event += 1
+                    continue
+                if connection.execute(
+                    text("SELECT 1 FROM sources WHERE event_id = :e AND source_name = 'IMD_RADAR'"),
+                    {"e": event_id},
+                ).first():
+                    already += 1
+                    continue
+                attach_source(connection, event_id, {
+                    "source": "IMD_RADAR",
+                    "timestamp": taken,
+                    # Where it was measured from: the radar site.
+                    "location": {"latitude": station["latitude"], "longitude": station["longitude"]},
+                    "raw": {
+                        "station": station["code"],
+                        "station_name": station["name"],
+                        "image_time": taken,
+                        "image_url": station["image_url"],
+                        "rain": classify_rain(stats),
+                        **stats,
+                    },
+                })
+                reassess_event(connection, event_id)
+                attached += 1
+        except Exception as exc:
+            failures.append({"location": location["location_name"], "error": str(exc)})
+
+    return _summary(
+        "IMD_RADAR", len(images), failures,
+        attached=attached, already_attached=already, no_matching_event=no_event, out_of_range=out_of_range,
     )
 
 
@@ -242,19 +305,20 @@ def ingest_sachet():
 
 
 def ingest_observations():
-    """Open-Meteo then METAR, in sequence, so METARs can attach to fresh model events.
+    """Open-Meteo, then METAR, then radar, in sequence, so each can attach to fresh model events.
 
     Running them as separate scheduled jobs let METAR start before the
     Open-Meteo rows were saved, which created duplicate standalone events.
     """
     om = ingest_open_meteo()
     metar = ingest_metar()
+    radar = ingest_radar()
+    parts = {"open_meteo": om, "metar": metar, "radar": radar}
     return _summary(
         "OBSERVATIONS",
-        om["fetched"] + metar["fetched"],
-        om["failures"] + metar["failures"],
-        open_meteo={k: v for k, v in om.items() if k not in ("source", "failures")},
-        metar={k: v for k, v in metar.items() if k not in ("source", "failures")},
+        sum(p["fetched"] for p in parts.values()),
+        [f for p in parts.values() for f in p["failures"]],
+        **{name: {k: v for k, v in p.items() if k not in ("source", "failures")} for name, p in parts.items()},
     )
 
 
@@ -263,6 +327,7 @@ INGESTORS = {
     "observations": ingest_observations,
     "openmeteo": ingest_open_meteo,
     "metar": ingest_metar,
+    "radar": ingest_radar,
     "sachet": ingest_sachet,
     "imd_station": ingest_imd_stations,
 }

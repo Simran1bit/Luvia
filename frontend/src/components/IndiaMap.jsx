@@ -45,6 +45,7 @@ function groupByLocation(events) {
 function ringStyle(status, isSelected) {
   if (isSelected) return { color: '#0f2a4a', weight: 3, dashArray: null };
   if (status === 'verified') return { color: '#14966e', weight: 3, dashArray: null };
+  if (status === 'corroborated') return { color: '#1e65a8', weight: 2.5, dashArray: null };
   if (status === 'needs_review' || status === 'pending') return { color: '#b45309', weight: 2.5, dashArray: '3 3' };
   return { color: '#ffffff', weight: 2, dashArray: null };
 }
@@ -53,7 +54,7 @@ export default function IndiaMap({ events, selected, onSelect, stateFilter, onCl
   const groups = useMemo(() => groupByLocation(events), [events]);
 
   const counts = useMemo(() => {
-    const c = { priority: 0, medium: 0, low: 0, verified: 0, review: 0 };
+    const c = { priority: 0, medium: 0, low: 0, verified: 0, corroborated: 0, review: 0 };
     for (const g of groups) {
       const sev = normalizeSeverity(g.top.severity);
       if (sev === 'critical' || sev === 'high') c.priority += 1;
@@ -61,6 +62,7 @@ export default function IndiaMap({ events, selected, onSelect, stateFilter, onCl
       else c.low += 1;
       const st = normalizeVerification(g.top.verification_status);
       if (st === 'verified') c.verified += 1;
+      if (st === 'corroborated') c.corroborated += 1;
       if (st === 'needs_review' || st === 'pending') c.review += 1;
     }
     return c;
@@ -142,8 +144,6 @@ export default function IndiaMap({ events, selected, onSelect, stateFilter, onCl
                         <small>{g.count} reports at this location</small>
                       </>
                     )}
-                    <br />
-                    <button className="popup-action" onClick={() => onSelect(e)}>View details</button>
                   </Popup>
                 </CircleMarker>
               </Fragment>
@@ -159,6 +159,7 @@ export default function IndiaMap({ events, selected, onSelect, stateFilter, onCl
         <span><i className="legend-dot" style={{ background: SEVERITY.low.color }} /> Low <b>{counts.low}</b></span>
         <span><i className="legend-ring review" /> Needs review <b>{counts.review}</b></span>
         <span><i className="legend-ring verified" /> Verified <b>{counts.verified}</b></span>
+        <span><i className="legend-ring corroborated" /> Corroborated <b>{counts.corroborated}</b></span>
         <span className="map-count">{groups.length} locations · {events.length} reports</span>
       </div>
     </section>

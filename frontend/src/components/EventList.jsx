@@ -46,7 +46,7 @@ export default function EventList({ events, selected, onSelect }) {
                 <small>
                   <Clock3 size={11} />{timeAgo(e.timestamp)} <b>·</b>
                   <span className={`vstatus ${status}`}>
-                    {status === 'verified' ? <ShieldCheck size={11} /> : status === 'needs_review' || status === 'pending' ? <ShieldAlert size={11} /> : null}
+                    {status === 'verified' || status === 'corroborated' ? <ShieldCheck size={11} /> : status === 'needs_review' || status === 'pending' ? <ShieldAlert size={11} /> : null}
                     {VERIFICATION[status]?.label || status}
                   </span>
                   {e.imd_alert && <span className="imd-chip"><CloudLightning size={10} /> IMD {e.imd_alert.color}</span>}

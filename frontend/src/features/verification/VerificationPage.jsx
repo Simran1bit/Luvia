@@ -93,7 +93,7 @@ export default function VerificationPage({ events, onSelect }) {
                     <td><span className="sev-chip" style={{ background: SEVERITY[sev].soft, color: SEVERITY[sev].color }}>{SEVERITY[sev].label}</span></td>
                     <td>{e.city || '—'}, {e.state || '—'}</td>
                     <td>{e.timestamp ? new Date(e.timestamp).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : 'Unavailable'}</td>
-                    <td><span className={`table-status ${st === 'verified' ? 'verified' : 'review'}`}>{VERIFICATION[st]?.label || st}</span></td>
+                    <td><span className={`table-status ${st === 'verified' || st === 'corroborated' ? st : 'review'}`}>{VERIFICATION[st]?.label || st}</span></td>
                     <td>
                       {e.source_url
                         ? <a href={e.source_url} target="_blank" rel="noreferrer" className="table-link">Source <ExternalLink size={12} /></a>
