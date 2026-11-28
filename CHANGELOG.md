@@ -5,6 +5,24 @@ Newest entries first. Each entry says **what** changed, **why**, and **where in 
 
 ---
 
+## 2026-11-28 — Plain-language guide: `docs/HOW_LUVIA_WORKS.md`
+
+Added a long guide written for non-technical readers. It covers:
+
+- every data source: what it is, who runs it, how often it updates and why it's used
+- every part of the main page, from the Live weather card through the filters, number cards, map, Regional activity, Disaster alerts, Recent incidents and chatbot
+- the details panel: pictures, reasons and evidence
+- the Analytics, Verification and About pages
+- the severity thresholds and the trust (verification) rules, with real Nagpur and Mumbai examples
+- how radar pictures are read, including why the printed time matters (stale Goa and Delhi images)
+- how satellite pictures are chosen
+- the nightly database clean-up
+- honest limits, an FAQ and a dictionary of terms
+
+**Keep it up to date:** update this guide whenever a source, a screen section or a rule changes.
+
+---
+
 ## 2026-11-28 — Real verification: radar rain check, satellite imagery and the "Corroborated" status
 
 ### Why
