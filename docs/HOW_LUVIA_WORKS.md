@@ -20,7 +20,7 @@ information comes from, and how LUVIA decides whether to trust it.*
 8. [How LUVIA decides how serious something is (severity)](#8-how-luvia-decides-how-serious-something-is-severity)
 9. [How LUVIA decides whether to trust something (verification)](#9-how-luvia-decides-whether-to-trust-something-verification)
 10. [How LUVIA reads the radar pictures](#10-how-luvia-reads-the-radar-pictures)
-11. [How the satellite pictures are chosen](#11-how-the-satellite-pictures-are-chosen)
+11. [How the 7-day history charts work](#11-how-the-7-day-history-charts-work)
 12. [Keeping the database from filling up](#12-keeping-the-database-from-filling-up)
 13. [What LUVIA cannot do (honest limits)](#13-what-luvia-cannot-do-honest-limits)
 14. [Frequently asked questions](#14-frequently-asked-questions)
@@ -35,7 +35,7 @@ LUVIA is a website that keeps watch over the weather across India.
 Every few minutes it collects weather information from several trusted
 organisations, checks that information against each other, decides how
 serious each situation is, and shows everything on one page: a map, lists,
-alerts and pictures from radar and satellites. Its job is to help a person
+alerts and 7-day weather charts for each place. Its job is to help a person
 quickly answer three questions:
 
 1. **What is happening right now, and where?**
@@ -216,19 +216,20 @@ organisations. Here is each one, what it is, and why we use it.
   details of *new* alerts, so it does not waste time re-reading old ones.
 - **Where you see it:** the **"Disaster alerts"** box on the main page.
 
-### 3.6 Satellites: EUMETSAT and NASA ("pictures from space")
+### 3.6 Weather history: Open-Meteo past days ("the last 7 days")
 
-- **EUMETSAT** is the European weather-satellite organisation. One of its
-  satellites (Meteosat) sits above the Indian Ocean and photographs India
-  **every 15 minutes**, and it keeps an archive going back to 2020.
-  LUVIA asks it for "the picture of *this* area at *this* exact time".
-- **NASA** (the US space agency) has a satellite (NOAA-20, with a camera
-  called VIIRS) that passes over India **once a day around 1:30 pm** and
-  takes a sharp, real-colour photo, like a photo from an aeroplane window,
-  but from space.
-- **Where you see them:** the **Satellite** and **True colour** tabs in the
+- **What it is:** Open-Meteo, the same free service as above, also returns
+  the **past days** for any place. LUVIA asks it for the last 6 days plus
+  today:
+  - daily high and low temperature
+  - rain per day
+  - the strongest wind gust per day
+  - hourly pollution levels from the air-quality service, which LUVIA turns
+    into one CPCB AQI per day
+- **Where you see it:** the **"Last 7 days"** charts at the top of the
   details panel.
-- **Cost / passwords:** both free, no key needed.
+- **Cost / passwords:** free, no key needed. Your browser asks directly when
+  you open an incident, and the answer is kept for 30 minutes.
 
 ### 3.7 Helpers for the "Live weather" card
 
@@ -273,8 +274,7 @@ city.imd.gov.in/citywx/api_request.php).
 | IMD radar | India Meteorological Dept. | Rain pictures | **Real instrument** (radar) | 15 min |
 | IMD district warnings | India Meteorological Dept. | Official colour warnings, ~750 districts | Official forecast | 30 min |
 | NDMA SACHET | National Disaster Management Authority | Official disaster alerts | Official alerts | 10 min |
-| EUMETSAT | European satellite agency | Satellite pictures every 15 min | **Real instrument** (satellite) | When you open an event |
-| NASA GIBS | US space agency | Daily true-colour photo | **Real instrument** (satellite) | When you open an event |
+| Open-Meteo history | International free service | Last 7 days: temperature, rain, gusts, AQI | Estimate (computer model) | When you open an event |
 | Open-Meteo Air Quality (CAMS) | European Copernicus service | PM2.5, PM10 etc. → CPCB AQI | Estimate (computer model) | 60 min |
 | IMD station API | India Meteorological Dept. | Station readings | Real instruments | Waiting for approval |
 
@@ -503,24 +503,33 @@ really confirmed something.
 When you click a dot or a list row, the right-hand panel shows everything
 LUVIA knows about that report.
 
-### 6.1 The picture area (Radar / Satellite / True colour)
+### 6.1 "Last 7 days" charts (Temperature / Rainfall / Air quality / Wind gusts)
 
-Instead of a cartoon, you now see **real pictures** of the place, in up to
-three tabs:
+At the top of the panel are four buttons. Each one shows a simple, smooth
+**line chart of the last 7 days** for that place (6 past days + today):
 
-| Tab | What you see | Time of the picture | When it appears |
-|---|---|---|---|
-| **Radar** | IMD's latest radar picture from the nearest radar (within 200 km). Coloured patches = rain (blue light → red intense). Plain map = no rain. | The *latest* picture. The exact time is printed *on* the picture (top right, in UTC and IST). | Only for reports up to 3 hours old (otherwise the "latest" radar would not match the report's time). |
-| **Satellite** | EUMETSAT satellite view about 650 km wide, with the city marked by a red dot in the middle. Daytime: natural colours (white = clouds, green/brown = land, dark blue = sea). Night: infrared (white = cold, high clouds, i.e. possible storms; dark = clear sky). | **The same 15-minute slot as the report.** So you see the sky *at that time*. | Always (for reports with a location). |
-| **True colour** | NASA's daily real-colour photo, about 440 km wide, red dot on the city. | That day's single afternoon pass. | Always. Before about 3:30 pm India time, the previous day's photo is used, because today's has not been taken yet. |
+| Tab | What the line shows | Hazard line (dashed red, shown when values come near it) |
+|---|---|---|
+| **Temperature** | Daily high (orange) and daily low (blue), °C | Heat wave 40 °C; cold 4 °C |
+| **Rainfall** | Rain in each day, mm | Heavy rain 64.5 mm (IMD) |
+| **Air quality** | One CPCB AQI per day. Each dot is coloured by its category (green Good to maroon Severe) | Poor, 200 |
+| **Wind gusts** | Strongest gust in each day, km/h | Strong wind 62 km/h |
 
-Under each picture: what it is, its time, and an **"Open full image"** link.
-If a picture fails to load (the service is down), its tab is hidden.
-
-**How do pictures help you decide?** Example: a report says "heavy rain in
-Nagpur". If the radar shows red/yellow patches over Nagpur and the satellite
-shows thick white clouds there, the report is believable. If the radar is
-empty and the satellite shows clear sky, something is wrong.
+- **Which tab opens first:** the one matching the incident. A rain or
+  thunderstorm incident opens on Rainfall, a wind incident on Wind gusts,
+  an air pollution incident on Air quality. Everything else opens on
+  Temperature.
+- **Takeaway line:** above each chart, e.g. *"26.4 mm in total, 5 rainy days.
+  Wettest: Wed 25 Nov (8.8 mm). No heavy-rain day."*
+- **Hover** a point to see that day's exact numbers.
+- **"Today"** includes Open-Meteo's forecast for the rest of the day.
+- **AQI here is a model estimate** (CAMS, about a 40 km grid), not a ground
+  station, the same as everywhere else in LUVIA.
+- **Why not pictures?** Radar and satellite images were shown here before,
+  but most viewers could not read them. The charts show the same idea
+  ("was this weather unusual for this place?") in a form anyone can read.
+  The **radar check itself still runs in the background**. It still helps
+  decide whether a report is "Verified"; only the picture was removed.
 
 ### 6.2 Title, place and severity
 
@@ -855,24 +864,29 @@ because an unrecognised digit always means "don't use this picture".
 
 ---
 
-## 11. How the satellite pictures are chosen
+## 11. How the 7-day history charts work
 
-- LUVIA builds a web address that asks the satellite service: *"Give me
-  the picture of this square area around [city] at [time]."*
-- **Square size:** about 6° × 6° (~650 km) for EUMETSAT, about 4° × 4°
-  (~440 km) for NASA, centred on the city, with the coastline drawn in.
-- **Which kind of picture:**
-  - If the sun was up at that place and time (about 7 am to 5 pm local),
-    LUVIA asks for **natural colour**.
-  - Otherwise it asks for **infrared** (heat picture), because at night a
-    normal photo would be black. In infrared, *cold = white*: high storm
-    clouds are very cold and show bright white; clear ground is warm and
-    shows dark. LUVIA brightens night pictures a little so clouds are
-    easier to see.
-- **Time:** the report's time is rounded down to the nearest 15 minutes
-  (satellite pictures are taken every 15 minutes).
-- The picture is loaded **directly by your browser** from EUMETSAT/NASA.
-  LUVIA does not store satellite pictures.
+- When you open an incident, **your browser** asks Open-Meteo for that
+  place's last 6 days plus today. It sends two requests: one for
+  weather, one for air quality. LUVIA's own database is not used here,
+  because the server does not run all the time and would leave gaps.
+- **Weather:** Open-Meteo gives daily values directly: high and low
+  temperature, total rain, strongest gust.
+- **AQI per day:** Open-Meteo gives pollution levels for every hour. For
+  each day LUVIA uses India's CPCB rules:
+  - PM2.5, PM10, NO2 and SO2 are averaged over the day.
+  - For O3 and CO, the worst 8-hour average is used.
+  - Each pollutant gets a score from CPCB's table, and the **highest score is
+    the day's AQI**. That pollutant is named as the main one.
+  - This is the same method as the backend's live AQI.
+- **Lines** are drawn smooth (the "monotone" curve style), so they never
+  swing above or below the real values between days.
+- **Hazard lines** use the same limits as LUVIA's severity rules
+  ([section 8](#8-how-luvia-decides-how-serious-something-is-severity)). They
+  appear only when the values come close, so a calm week isn't squashed flat
+  at the bottom of the chart.
+- Answers are kept in the browser for **30 minutes**, so reopening the same
+  city is instant.
 
 ---
 
@@ -922,8 +936,8 @@ full in about 2 months. So every night at **3:30 am** a clean-up runs:
 - **"Corroborated" and "Verified" are strong signals, not absolute proof.**
   They mean "independent sources agree", which is exactly what a careful
   human would check first.
-- **Satellite and radar pictures depend on outside services.** If one is
-  down, its tab simply disappears.
+- **The 7-day charts depend on Open-Meteo.** If it is down, the panel says
+  the history could not be loaded; everything else still works.
 
 ---
 
@@ -944,18 +958,12 @@ in the details panel; every colour has its reason written there.
 all of India (about 750 districts), while the map shows LUVIA's **58
 cities**. Most warned districts are not among our 58 cities.
 
-**Why is there no Radar tab for some events?**
-Either there is no IMD radar within 200 km, or the report is older than 3
-hours (the radar only offers its *latest* picture, which would not match an
-old report).
+**Why is there no Air quality tab for some places?**
+The air-quality model had no data for that spot, so the tab is hidden.
 
-**Why is the satellite picture almost black?**
-It is probably night and the sky is clear. At night LUVIA shows the heat
-(infrared) picture, where clear ground is dark and only clouds are white.
-
-**Why does the True colour picture look hazy or grey?**
-Often it really is hazy (smoke, dust, pollution, mist), which is common in
-North India in winter. It is a real photo.
+**Why does "Today" look different from what I feel outside?**
+Today's point includes Open-Meteo's forecast for the rest of the day, and
+the numbers are a model estimate for a roughly 10 km area.
 
 **Why did a city change from Corroborated back to Unverified?**
 A new source arrived (e.g. a new airport report) that disagrees. LUVIA
@@ -1036,6 +1044,6 @@ to the right place:
 | Radar picture reading (section 10) | `backend/app/ingestion/adapters/imd_radar_adapter.py` and `radar_stations.py` |
 | Database clean-up (section 12) | `backend/app/services/retention.py` |
 | Main page | `frontend/src/features/live-map/` |
-| Details panel, pictures, evidence | `frontend/src/components/EventDetails.jsx`, `EventImagery.jsx`, `SourceEvidence.jsx` |
+| Details panel, 7-day charts, evidence | `frontend/src/components/EventDetails.jsx`, `WeatherHistory.jsx` (+ `services/weatherHistoryService.js`), `SourceEvidence.jsx` |
 | Live weather card | `frontend/src/features/live-map/LiveWeatherCard.jsx` |
 | Chatbot | `Chatbot/` |

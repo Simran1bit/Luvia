@@ -5,6 +5,42 @@ Newest entries first. Each entry says **what** changed, **why**, and **where in 
 
 ---
 
+## 2026-11-29 — Incident panel: radar/satellite pictures replaced by "Last 7 days" charts
+
+### In simple words
+
+**What was the problem?** When you opened an incident, the top of the panel showed radar, satellite and true colour pictures. Most people couldn't read them: a radar GIF with a colour scale, or a cloud photo with no context. They didn't say whether the weather at that place was normal or unusual.
+
+**How we fixed it:** We removed the pictures and added **four simple line charts of the last 7 days** for that place, each behind its own button: **Temperature**, **Rainfall**, **Air quality** and **Wind gusts**.
+
+**How it works now:**
+- Click a button and its chart appears: one smooth line for each day of the last week (6 past days + today).
+- **Temperature** shows the daily high and low. **Rainfall** shows mm per day. **Air quality** shows India's AQI per day, with each dot coloured by its category. **Wind gusts** shows the strongest gust each day.
+- A dashed red line marks LUVIA's hazard limit (heat wave 40 °C, cold 4 °C, heavy rain 64.5 mm, AQI 200, strong wind 62 km/h). It appears only when the values come near it.
+- One line above each chart says what happened, e.g. *"26.4 mm in total, 5 rainy days. Wettest: Wed 25 Nov. No heavy-rain day."*
+- The chart for the incident's own hazard opens first: rain for a rain incident, air for an air pollution incident.
+- The radar check still runs in the background and still helps mark reports "Verified". Only the picture is gone.
+
+### Technical details
+
+- **New `frontend/src/services/weatherHistoryService.js`:**
+  - Open-Meteo forecast API with `past_days=6&forecast_days=1`, daily fields: `temperature_2m_max/min`, `precipitation_sum`, `wind_gusts_10m_max`.
+  - Open-Meteo air-quality API, hourly fields: PM2.5, PM10, NO2, SO2, O3 and CO.
+  - Daily CPCB AQI uses 24-h means (at least 16 h) for PM2.5/PM10/NO2/SO2 and the highest 8-h mean for O3/CO (CO converted to mg/m³). It needs at least 3 pollutants, including PM. The breakpoints are the same as in `air_quality_adapter.py`.
+  - Results are cached per 0.01° location for 30 min. Air-quality failure doesn't block the weather charts.
+- **New `frontend/src/components/WeatherHistory.jsx`:**
+  - 4 tabs; Recharts `LineChart` with `type="monotone"`, so lines don't overshoot.
+  - "Nice" y-axis steps (1/2/2.5/5 × 10ⁿ).
+  - Conditional `ReferenceLine` limits; a takeaway per tab; hover tooltip.
+  - AQI dots coloured by CPCB category; a legend with units.
+  - The default tab comes from `event_type`/`title`.
+  - Width is measured with a `ResizeObserver` instead of `ResponsiveContainer`, which drew the first chart tiny when the panel opened.
+- **`EventDetails.jsx`:** `EventImagery` is replaced by `WeatherHistory`.
+- **Deleted:** `components/EventImagery.jsx` and `constants/radarStations.js` (frontend only). The backend radar ingestion and corroboration are unchanged. The `.imagery*` CSS is replaced by `.wh*` in `styles/risk-additions.css`.
+- **`docs/HOW_LUVIA_WORKS.md`:** §3.6, the source table, §6.1, §11, the limits section, the FAQ and the file map are updated.
+
+---
+
 ## 2026-11-29 — Analytics: chart explanations folded behind a button
 
 ### In simple words

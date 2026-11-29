@@ -3,7 +3,7 @@ import { X, MapPin, Clock3, ShieldCheck, ExternalLink, FileSearch, AlertTriangle
 import { aqiCategory, airForCity } from '../services/airQualityService';
 import { getEventDetails } from '../services/eventService';
 import SourceEvidence from './SourceEvidence';
-import EventImagery from './EventImagery';
+import WeatherHistory from './WeatherHistory';
 
 function dateLabel(value) {
   if (!value) return 'Timestamp unavailable';
@@ -82,7 +82,7 @@ export default function EventDetails({ event, onClose, onVerify, mode = 'demo', 
     <div className="detail-top"><span className="eyebrow">INCIDENT INTELLIGENCE</span><button className="icon-button" onClick={onClose} aria-label="Close details"><X size={17}/></button></div>
     {record.demo
       ? <div className="detail-visual"><div className="rain-illustration"><CloudArt/></div><span className="demo-overlay">SYNTHETIC DEMO RECORD</span></div>
-      : <EventImagery event={record}/>}
+      : <WeatherHistory event={record}/>}
     <div className="detail-title-row"><div><h2>{record.title || record.event_type}</h2><p className="detail-location"><MapPin size={14}/>{record.city || 'Location unavailable'}, {record.state || 'State unavailable'}</p></div><span className={`status-pill ${record.severity || 'unknown'}`}>{record.severity || 'unknown'}</span></div>
     <div className="detail-facts">
       <div><Clock3/><span><small>Reported time</small><strong>{dateLabel(record.timestamp)}</strong></span></div>
