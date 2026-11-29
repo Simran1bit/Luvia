@@ -5,6 +5,190 @@ Newest entries first. Each entry says **what** changed, **why**, and **where in 
 
 ---
 
+## 2026-11-29 — Air pollution moved into the hazards chart; past readings re-checked for fog and thunderstorms
+
+### In simple words
+
+**What was the problem?**
+
+1. **The hazards chart showed only "Cold".** Heat, heavy rain, strong wind and snow really didn't happen (the highest readings were 34.8 °C, 15.4 mm of rain in 24 h, and 45 km/h gusts, all below IMD's limits). But **thunderstorms** (Kochi, Mangaluru) and **fog** (Amritsar, 500 m) did happen. They were missing because they were saved before today's fixes:
+   - A hazard seen only by the airport used to raise the severity but keep the label "weather observation".
+   - Fog wasn't a hazard yet.
+2. **Air quality had its own separate card on Analytics.** You wanted it inside the hazards chart instead, so you can see in one place which cities have high AQI.
+
+**How we fixed it**
+
+1. **A one-time re-check of the last 48 hours.** We re-checked the stored airport reports under the new rules. Nothing was deleted; 10 readings were updated:
+   - **Amritsar → Fog / low visibility, high, *Verified*.** The airport measured 500 m fog while IMD had an orange fog warning, so two independent sources agree.
+   - **Kochi (3 readings) and Mangaluru (2) → Thunderstorm**, still *needs review*. IMD only had a yellow thunderstorm watch there.
+   - **Leh and Srinagar (cold):** the same check ran but changed nothing important. At most an airport reason line was added.
+2. **Air pollution is now one of the hazards** in "What kind of hazards did we measure?":
+   - **The rule:** a city counts when its latest AQI (India's CPCB scale, 0–500) is **above 200**, which is "Poor" or worse, where most people feel discomfort.
+   - **Hovering the bar** lists each city with its AQI and level, e.g. Agra 351 Very Poor.
+   - **The table** under the chart lists them too.
+   - **The separate "How clean is the air?" card is removed.**
+
+**How it works now**
+
+- **The hazards chart shows 8 hazards:** air pollution, cold, thunderstorm, fog, heat, heavy rainfall, snow and strong wind.
+- **Right now it reads:** air pollution 14 places, cold 3, thunderstorm 2, fog 1, the rest 0.
+- **The takeaway** names the most common hazard and its worst cities, e.g. *"Most common: air pollution (AQI above 200), in 14 places (Agra 351, Gurugram 341, Prayagraj 335, Patna 333, …). 4 of the 8 hazards did not occur."*
+- **Air quality still does not change the map colours,** and the details panel still has its small Air quality box for each city.
+
+### Technical details
+
+- **One-time re-check:** run once on 29 Nov from the command line; there is no new file in the repo. For each METAR source in the last 48 h:
+  - visibility and fog are re-read with `fog_reading()`, and the readings saved on the source are updated
+  - `severity.decide()` runs with today's IMD index
+  - severity and status take the stronger of the old and new values
+  - `event_type` and `title` are set when the event was a `weather_observation`
+  - missing reasons are added
+  - `reassess_event()` runs last
+- **`frontend/src/features/analytics/AnalyticsPage.jsx`:**
+  - the hazards list gets an "Air pollution" row (`AQI_HAZARD = 200`), built from `air.cities`, with cities shown as "Agra 351"
+  - a new `HazardTooltip` shows each polluted city's AQI and its CPCB colour swatch
+  - the air card, `AirTooltip` and its unused imports are removed
+- **`frontend/src/features/analytics/analytics.css`:** the `.ax-air*` rules are replaced by `.ax-aq-line`.
+- **Unchanged:** the AQI backend, the API, the chatbot tool and the details-panel box.
+
+---
+
+## 2026-11-29 — New: fog / low visibility hazard, and air quality (AQI, PM2.5, PM10)
+
+### In simple words
+
+**What was the problem?**
+
+- **Fog: LUVIA didn't measure it, so IMD fog warnings could never be confirmed.** Fog is North India's most important winter hazard, and right now IMD has an orange fog warning for Amritsar and Gurdaspur. Because LUVIA ignored fog, those places showed *"needs review: official IMD warning without a matching measurement"*, even when the airport was reporting fog. The Analytics hazard chart showed only "Cold", which made LUVIA look like it watched only one thing.
+- **Air quality: LUVIA had no air-pollution data at all.** In November–December, smog (PM2.5) is one of the biggest weather-related problems in North India.
+
+**How we fixed it**
+
+**1. Fog / low visibility is now a measured hazard.**
+- **Where the measurement comes from:** airport weather reports (METAR), using the visibility in metres the airport reports, e.g. "0500" = 500 m.
+- **The weather model's visibility is not used:** during the Amritsar fog warning it stayed above 5 km, so it can't be trusted for fog.
+- **Rain doesn't count as fog:** if rain or snow is falling, low visibility isn't treated as fog.
+- **IMD's official fog levels set the severity:**
+
+  | Visibility | IMD fog level | LUVIA severity |
+  |---|---|---|
+  | 500 m or less | moderate fog | medium |
+  | under 200 m | dense fog | high |
+  | under 50 m | very dense fog | critical |
+
+  Shallow fog (500–999 m) isn't treated as a hazard.
+- **Matching IMD:** when IMD has an orange/red **fog** warning and the airport measures fog, the reading becomes **Verified**: two independent sources agree. Before, it stayed "needs review".
+- **The reading itself changes type:** a city's reading turns into a "Fog / low visibility" event when its airport shows fog. Before, an airport-only hazard raised the severity but kept the label "weather observation".
+
+**2. Air quality is a new, separate feature.**
+- **Source:** the free **Open-Meteo Air Quality API** (from the same provider LUVIA already uses), which serves the European CAMS pollution model, for all 58 cities, every hour.
+- **Scale:** **India's official CPCB AQI**, not the US AQI, calculated the CPCB way:
+  - 24-hour averages for PM2.5, PM10, NO₂ and SO₂
+  - the highest 8-hour average for ozone and CO
+  - the worst pollutant sets the AQI
+- **The six levels:** Good, Satisfactory, Moderate, Poor, Very Poor, Severe.
+- **Kept separate on purpose:** AQI does **not** change a city's weather severity or map colour. Otherwise North India would stay red all winter and real weather events would get lost.
+
+**How it works now**
+
+- **Analytics, "What kind of hazards did we measure?":** lists **all 7 hazards** LUVIA watches (cold, fog, heat, heavy rain, snow, strong wind, thunderstorm), with 0 for the ones that didn't happen. The takeaway says, for example, *"6 of the 7 hazards did not occur"*.
+- **Analytics, new "How clean is the air?" card:**
+  - all 58 cities split by AQI level
+  - the 10 most polluted cities (first test: Agra 351, Gurugram 341, Prayagraj 335 … all "Very Poor")
+  - plain-language pointers and a full table
+- **Details panel:** a new **"Air quality"** box for the selected city: AQI number and level, main pollutant, PM2.5/PM10, and simple health advice for that level.
+- **Chatbot:** answers AQI and pollution questions from the database. *"What is the AQI in Delhi?"* gets *"324 (Very Poor), driven by PM2.5"*, and *"Sabse zyada pollution kis city mein hai?"* gets *"Agra, AQI 351"*. It also knows about fog.
+- **Colours:** the AQI colours keep CPCB's familiar order (green → maroon) but get steadily darker from Good to Severe. That way colour-blind readers can still tell the levels apart, and every level is labelled with its name and number.
+
+**Good to know**
+- **Fog from now on:** fog is detected for **new** readings only. Earlier readings were saved before the fog rule existed, so that's why the chatbot used web search for "fog in Amritsar recently?".
+- **The AQI is a model estimate,** about 40 km wide squares, not a ground station. It's good for comparing cities, but one spot can differ. The model also seems to underestimate dust: its PM10 is barely above its PM2.5.
+
+### Technical details
+
+**Fog**
+- **`backend/app/ai/severity.py`:**
+  - `FOG` thresholds (≤ 500 / < 200 / < 50 m) and a `fog` hazard family. `IMD_CODE_FAMILY` already mapped IMD warning code 15 (Fog) to `fog`.
+  - Readings keys: `visibility_m`, `visibility_cause`.
+- **`backend/app/ingestion/adapters/metar_adapter.py`:**
+  - `visibility_m()` reads the 4-digit metre group from the raw METAR (`9999` and `CAVOK` = 10 km), falling back to `visib` miles.
+  - `fog_reading()` returns nothing when precipitation codes (RA/DZ/SN/SH/TS/GR…) are present, and names the cause (fog, patches of fog, mist, haze, smoke…).
+- **`backend/app/ingestion/live_pipeline.py`:** event type `fog`, titled "Fog / low visibility". `_merge_into_event()` now also sets the event type and title when the attached airport report shows a hazard the model reading didn't.
+- **Not changed:** the Open-Meteo visibility value. It isn't used, because it's unreliable for fog.
+
+**Air quality**
+- **New `backend/app/ingestion/adapters/air_quality_adapter.py`:**
+  - batched requests (50 cities per request): `current=pm2_5,pm10`, plus `hourly` PM2.5, PM10, NO₂, SO₂, O₃ and CO for the past 24 h
+  - `compute_aqi()`: CPCB breakpoints and sub-indices
+    - at least 16 of 24 hours are needed for a 24-h mean
+    - O₃ and CO use the highest 8-h mean
+    - at least 3 pollutants are needed, including PM2.5 or PM10
+- **New `database/04_air_quality.sql`:** an `air_quality` table, unique on `(city, observed_at)`. It was **applied to the Neon database**: a new table, nothing existing changed.
+- **New `backend/app/services/air_quality_persistence.py`:** upsert, and the latest row per city.
+- **Pipeline:** an `air_quality` job runs **hourly** in the scheduler (own lock group) and in `run_live` (`--source air_quality`).
+- **New API:** `GET /air-quality?place=…` (`backend/app/api/air_quality.py`) returns the newest AQI per city and the CPCB scale.
+- **Retention:** air-quality rows are deleted after `LUVIA_RETAIN_AQ_DAYS` (30). This was added to `.env.example`.
+- **Frontend:**
+  - new `services/airQualityService.js` (CPCB categories and colours)
+  - `useWeatherData` fetches `/air-quality` with every refresh and passes it via `App.jsx`
+  - `EventDetails` gets an `AirQualityBlock`
+  - Analytics gets the hazard list with zeros and the new air card (segmented level bar plus the top-10 bars coloured by level)
+- **AQI colours (checked with the dataviz validator, `--ordinal`):** `#7cc876 #b89e22 #c27420 #b94d1e #9c2428 #6a1430`.
+  - Lightness steps down evenly, with every gap ≥ 0.06, and the light end clears 2:1 on white.
+  - Only the "single hue" check fails, which is the documented exception for semantic heat scales.
+  - CPCB's official yellow and light green were indistinguishable for colour-blind readers (ΔE about 1).
+- **Chatbot:**
+  - new `get_air_quality` tool
+  - fog added to `get_recent_hazards`
+  - the LUVIA guide text explains fog and AQI
+
+**Tests**
+- New `tests/test_fog_and_air_quality.py` (10 tests), using a real Amritsar fog METAR. It covers:
+  - visibility parsing
+  - rain is not fog
+  - IMD fog thresholds
+  - IMD orange fog + airport fog = **verified**
+  - CPCB sub-indices
+  - AQI with too little data
+- `tests/test_retention.py` checks the air-quality delete. 82 offline tests pass.
+
+---
+
+## 2026-11-29 — "Weather observations" card renamed "Weather readings (48 h)", with the number of places
+
+### In simple words
+
+**What was the problem?**
+
+On the Live Map, the first card said **"Weather observations: 1,600"**, but the "State activity" tiles added up to far less. It looked like numbers were missing. They were actually counting different things:
+
+- **The card counts every reading.** Each place sends a new reading every 15 minutes, so in 48 hours the same city is counted many times (about 27 times each).
+- **The tiles count places.** Since the "one row per place" change, each city counts once, however many readings it has.
+
+The card's name didn't say this, so the two numbers looked like they should match.
+
+**How we fixed it**
+
+- The card is now called **"Weather readings (48 h)"**.
+- Its small print says how many places the readings come from: **"From 77 places · every place reports every 15 min, so each one is counted many times"**.
+- The status line above the cards uses the same words: *"1605 weather readings from 77 places · 1605 shown of 1605 loaded readings"*.
+
+**How it works now**
+
+- **The card answers "how much data did LUVIA collect?":** 1,605 readings.
+- **The "from N places" number answers "from where?"** It's counted the same way as the map dots and the State activity tiles, so the tiles (in "All reports" mode, with no filters) add up to the same number of places.
+- **Why 77 and not 58?** It's LUVIA's 58 cities plus 19 one-off airport readings (like "Chennai (VOMM)") left over from the very first ingestion run on 28 Nov, before airport reports were attached to their city. Each has just one reading. They drop out of the 48-hour window by themselves (by 1 Dec), and the count then shows 58.
+
+### Technical details
+
+- `frontend/src/features/live-map/LiveMapPage.jsx`:
+  - `totals.places = groupByLocation(all).length`, the same grouping as the map and the tiles.
+  - StatCard label: `Weather readings (${LIVE_WINDOW_HOURS} h)`; the sub-line shows the place count.
+  - The status line now says "readings" instead of "observations"/"records".
+- **Unchanged:** the tiles still count places, the other cards are as before, and no data was changed.
+
+---
+
 ## 2026-11-29 — Chatbot guardrail fixed: weather and climate terms are allowed
 
 ### In simple words

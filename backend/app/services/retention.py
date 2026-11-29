@@ -24,7 +24,8 @@ Only events whose sources are *all* live (OPEN_METEO, METAR, IMD_STATION) are
 touched; mock, CSV and archive data are never deleted here. Deleting an event
 cascades to its sources, locations, verification and model_predictions rows.
 
-Also expires old official SACHET alerts and old IMD district-warning snapshots.
+Also expires old official SACHET alerts, old IMD district-warning snapshots and old
+hourly air-quality rows.
 """
 
 from __future__ import annotations
@@ -76,6 +77,7 @@ class RetentionPolicy:
     notable_days: float = 365
     alert_days: float = 30                     # after expiry
     imd_warning_days: float = 30               # by issue date
+    air_quality_days: float = 30               # hourly city AQI rows, by observation time
     batch_size: int = 1000
     # (younger bound in hours, older bound in hours, bucket size in hours)
     tiers: list[tuple[float, float, float]] = field(default_factory=list)
@@ -96,6 +98,7 @@ class RetentionPolicy:
             notable_days=_env_number("LUVIA_RETAIN_NOTABLE_DAYS", 365),
             alert_days=_env_number("LUVIA_RETAIN_ALERT_DAYS", 30),
             imd_warning_days=_env_number("LUVIA_RETAIN_IMD_DAYS", 30),
+            air_quality_days=_env_number("LUVIA_RETAIN_AQ_DAYS", 30),
         )
 
 
@@ -208,6 +211,11 @@ def run_retention(apply: bool = False, policy: RetentionPolicy | None = None) ->
             WHERE issue_date < CURRENT_DATE - CAST(:days AS INTEGER)
         """), {"days": int(policy.imd_warning_days)}).scalar()
 
+        aq_count = connection.execute(text("""
+            SELECT COUNT(*) FROM air_quality
+            WHERE observed_at < NOW() - make_interval(secs => :days * 86400)
+        """), {"days": policy.air_quality_days}).scalar()
+
     for name, ids in event_steps:
         step = {"step": name, "matched": len(ids)}
         if apply and ids:
@@ -218,6 +226,8 @@ def run_retention(apply: bool = False, policy: RetentionPolicy | None = None) ->
                   "matched": alert_count}
     imd_step = {"step": f"delete IMD warning snapshots issued more than {policy.imd_warning_days:g} days ago",
                 "matched": imd_count}
+    aq_step = {"step": f"delete air-quality rows older than {policy.air_quality_days:g} days",
+               "matched": aq_count}
 
     if apply:
         with engine.begin() as connection:
@@ -230,6 +240,10 @@ def run_retention(apply: bool = False, policy: RetentionPolicy | None = None) ->
                 DELETE FROM imd_district_warnings
                 WHERE issue_date < CURRENT_DATE - CAST(:days AS INTEGER)
             """), {"days": int(policy.imd_warning_days)}).rowcount
+            aq_step["deleted"] = connection.execute(text("""
+                DELETE FROM air_quality
+                WHERE observed_at < NOW() - make_interval(secs => :days * 86400)
+            """), {"days": policy.air_quality_days}).rowcount
 
-    report["steps"] += [alert_step, imd_step]
+    report["steps"] += [alert_step, imd_step, aq_step]
     return report

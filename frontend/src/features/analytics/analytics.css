@@ -73,3 +73,8 @@
   .ax-grid { grid-template-columns: 1fr; }
   .ax-kpi strong { font-size: 28px; }
 }
+
+/* Air-pollution lines in the hazard tooltip: swatch of the CPCB level beside the text */
+.ax-aq-line { display: flex; align-items: center; gap: 6px; }
+.ax-aq-line i { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+.ax-aq-line b { color: #142f50; }

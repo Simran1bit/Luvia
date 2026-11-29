@@ -29,6 +29,7 @@ JOBS = {
     "observations": (15, 45),
     "sachet": (10, 30),
     "imd_station": (30, 120),  # no-op until IMD_API_ENABLED=true
+    "air_quality": (60, 90),   # the CAMS air-quality model updates hourly
 }
 
 

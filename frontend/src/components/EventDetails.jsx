@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { X, MapPin, Clock3, ShieldCheck, ExternalLink, FileSearch, AlertTriangle, LoaderCircle } from 'lucide-react';
+import { X, MapPin, Clock3, ShieldCheck, ExternalLink, FileSearch, AlertTriangle, LoaderCircle, Wind } from 'lucide-react';
+import { aqiCategory, airForCity } from '../services/airQualityService';
 import { getEventDetails } from '../services/eventService';
 import SourceEvidence from './SourceEvidence';
 import EventImagery from './EventImagery';
@@ -10,7 +11,28 @@ function dateLabel(value) {
   return Number.isNaN(d.getTime()) ? 'Timestamp unavailable' : d.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-export default function EventDetails({ event, onClose, onVerify, mode = 'demo' }) {
+/** Air quality for the event's city (CPCB AQI), shown beside the weather; it does not change severity. */
+function AirQualityBlock({ air }) {
+  if (!air?.aqi) return null;
+  const cat = aqiCategory(air.category);
+  const time = air.observed_at ? new Date(air.observed_at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) : null;
+  return (
+    <div className="evidence-block aq-block">
+      <div className="evidence-heading"><h3>Air quality</h3><span className="evidence-count">CPCB AQI</span></div>
+      <div className="aq-row">
+        <span className="aq-badge" style={{ background: cat?.color }}><Wind size={14} />{air.aqi}</span>
+        <span className="aq-text">
+          <strong>{air.category}</strong>
+          <small>Main pollutant {air.dominant}{air.pm2_5 != null ? ` · PM2.5 ${air.pm2_5} µg/m³` : ''}{air.pm10 != null ? ` · PM10 ${air.pm10} µg/m³` : ''} (24-h average)</small>
+        </span>
+      </div>
+      {cat?.advice && <p className="aq-advice">{cat.advice}</p>}
+      <small className="aq-source">Open-Meteo air-quality model (CAMS, about 40 km grid){time ? `, ${time}` : ''}. An estimate, not a ground station.</small>
+    </div>
+  );
+}
+
+export default function EventDetails({ event, onClose, onVerify, mode = 'demo', airCities = [] }) {
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
@@ -70,6 +92,7 @@ export default function EventDetails({ event, onClose, onVerify, mode = 'demo' }
     </div>
     {(record.risk_reasons?.length > 0 || record.imd_alert) && <div className="risk-block"><div className="evidence-heading"><h3>Why this is flagged</h3>{record.imd_alert && <span className={`imd-pill ${record.imd_alert.color}`}>IMD {record.imd_alert.color}</span>}</div><ul>{record.risk_reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>{record.imd_alert?.description && <p className="risk-desc">{record.imd_alert.description}</p>}<small>Severity and review status are derived from official IMD district warnings and stored backend classification. They are triage signals, not confirmation.</small></div>}
     {record.description && <div className="evidence-block"><div className="evidence-heading"><h3>Description</h3></div><p>{record.description}</p></div>}
+    {!record.demo && <AirQualityBlock air={airForCity(airCities, record.city)} />}
     <div className="evidence-block"><div className="evidence-heading"><h3>Evidence & sources</h3><span className="evidence-count">{sources.length ? `${sources.length} source${sources.length > 1 ? 's' : ''}` : linkedSources.length || record.source_url || record.evidence_url ? 'Available' : 'None linked'}</span></div>
       {detailLoading && <p className="detail-loading"><LoaderCircle size={14} className="spin"/> Loading source records…</p>}
       {detailError && <p className="detail-error">Could not load additional source details: {detailError}</p>}

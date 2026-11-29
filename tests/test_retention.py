@@ -78,3 +78,4 @@ def test_apply_deletes_matched_events(monkeypatch):
     assert any("DELETE FROM events" in sql for sql in fake.log)
     assert any("DELETE FROM official_alerts" in sql for sql in fake.log)
     assert any("DELETE FROM imd_district_warnings" in sql for sql in fake.log)
+    assert any("DELETE FROM air_quality" in sql for sql in fake.log)

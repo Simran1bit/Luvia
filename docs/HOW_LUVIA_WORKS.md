@@ -239,7 +239,24 @@ organisations. Here is each one, what it is, and why we use it.
 - **BigDataCloud**: turns your location (from your browser) into a place
   name ("New Delhi, Delhi, India"), because Open-Meteo cannot do that.
 
-### 3.8 IMD station API (built, but waiting)
+### 3.8 Air quality: Open-Meteo / CAMS ("how clean is the air")
+
+- **What it is:** an air-pollution model run by Europe's Copernicus service
+  (CAMS), offered free by Open-Meteo, the same provider as section 3.1.
+  It estimates PM2.5, PM10, nitrogen dioxide, sulphur dioxide, ozone and
+  carbon monoxide for any place.
+- **What LUVIA does with it:** every hour it fetches the last 24 hours
+  for all 58 cities and calculates **India's official AQI (CPCB)**:
+  Good (0–50), Satisfactory, Moderate, Poor, Very Poor, Severe (401–500).
+- **Where you see it:** the "Air quality" box in the details panel, the
+  "Air pollution" bar in the Analytics hazards chart (cities with AQI above
+  200), and the chatbot.
+- **Kept separate:** air quality does **not** change a city's weather
+  severity or map colour. Otherwise North India would stay red all winter.
+- **Weakness:** it's a *model estimate* (squares about 40 km wide), not a
+  ground station. It's good for comparing cities, but one spot can differ.
+
+### 3.9 IMD station API (built, but waiting)
 
 IMD also has an official service with readings from its own weather
 stations. It only works for computers whose internet address IMD has
@@ -258,6 +275,7 @@ city.imd.gov.in/citywx/api_request.php).
 | NDMA SACHET | National Disaster Management Authority | Official disaster alerts | Official alerts | 10 min |
 | EUMETSAT | European satellite agency | Satellite pictures every 15 min | **Real instrument** (satellite) | When you open an event |
 | NASA GIBS | US space agency | Daily true-colour photo | **Real instrument** (satellite) | When you open an event |
+| Open-Meteo Air Quality (CAMS) | European Copernicus service | PM2.5, PM10 etc. → CPCB AQI | Estimate (computer model) | 60 min |
 | IMD station API | India Meteorological Dept. | Station readings | Real instruments | Waiting for approval |
 
 ---
@@ -337,7 +355,7 @@ A row of controls to narrow down what you see on the map and lists:
 ### 5.4 The status line
 
 A thin line that says, for example:
-*"CONNECTED DATA · 367 weather observations · 120 shown of 367 loaded records · Last update: 9:15 pm"*.
+*"CONNECTED DATA · 1605 weather readings from 77 places · 1605 shown of 1605 loaded readings · Last update: 9:15 pm"*.
 
 - **CONNECTED DATA** (green) = real data from the server.
   **DEMO DATA** (yellow) = made-up example data (only used for testing).
@@ -354,7 +372,7 @@ There is a link to IMD's official warning map.
 
 | Card | What it counts |
 |---|---|
-| **Weather observations** | How many weather readings were loaded (last 48 hours). Each city gets a new reading every 15 minutes, so this number is naturally large. A reading is a *measurement*, not necessarily a problem. |
+| **Weather readings (48 h)** | How many weather readings were loaded (last 48 hours), and from how many places. Each place sends a new reading every 15 minutes, so every place is counted many times and this number is naturally large. That is why it is much bigger than the State activity tiles, which count each place once. A reading is a *measurement*, not necessarily a problem. |
 | **High priority** | When IMD warnings are available: the number of districts in India with an **orange or red** IMD warning today (the line below splits red vs orange, and adds how many of our own reports are high/critical). If IMD is unavailable, it counts our high/critical reports instead. |
 | **Needs review** | Reports that a human should look at: something serious that has *not* been confirmed, or sources that disagree. |
 | **Verified** | Serious events (hazards) that are confirmed by two independent sources, for example IMD + our measurement, or radar + our measurement. The line underneath also shows how many routine readings are **corroborated** (confirmed by independent sources, see section 9). |
@@ -531,6 +549,14 @@ Every colour and status on the site can be explained by these reasons.
 A one-line summary of the main measured numbers, e.g.
 *"Temperature: 22.3 °C, Humidity: 45 %, Rainfall: 0.0 mm"*.
 
+### 6.5b Air quality
+
+A small box shows the city's **AQI** (India's CPCB scale) as a coloured
+number, its level (e.g. "Very Poor"), the main pollutant, PM2.5 and PM10
+(24-hour averages), and one line of health advice for that level. It comes
+from a computer model (section 3.8) and does not change the report's
+severity.
+
 ### 6.6 Evidence & sources
 
 This section shows **each witness separately**, in plain language.
@@ -583,7 +609,11 @@ It asks you to confirm first.
   - *Can we trust the readings?*: verified / corroborated / needs review
     / unverified. Each place is judged by its best-checked reading in the
     last hour, because airports report only every 30 minutes.
-  - *What kind of hazards did we measure?*: cold, heavy rain, storms… and
+  - *What kind of hazards did we measure?*: all 8 hazards LUVIA watches
+    (air pollution, cold, fog, heat, heavy rain, snow, strong wind,
+    thunderstorm), with 0 for the ones that did not happen. Air pollution
+    counts cities whose AQI is above 200 ("Poor" or worse); hover the bar
+    to see each city's AQI. And
     in how many places.
   - *Which states had trouble?*: states with flagged places (hover to see
     which cities).
@@ -610,6 +640,7 @@ compared with these limits:
 | Heat | 40 °C | 45 °C (heat wave) | 47 °C (severe heat wave) | IMD heat-wave rules |
 | Cold | 4 °C or less | 2 °C or less | — | IMD cold-wave rules (plains) |
 | Wind gusts | 62 km/h (gale) | 89 km/h (storm) | 118 km/h (hurricane force) | Beaufort wind scale |
+| Fog (airport visibility) | 500 m or less (moderate fog) | under 200 m (dense fog) | under 50 m (very dense fog) | IMD fog categories; only when no rain or snow is falling |
 | Weather type | thunderstorm, heavy rain, heavy snow | thunderstorm with hail, violent showers | — | International weather codes |
 
 Then:

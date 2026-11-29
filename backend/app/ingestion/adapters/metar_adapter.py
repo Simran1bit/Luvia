@@ -72,6 +72,49 @@ def weather_code_from_wx(wx: str | None) -> int | None:
     return None
 
 
+PRECIP = ("RA", "DZ", "SN", "SH", "TS", "GR", "GS", "PL", "SG")
+OBSCURATION = (("FG", "fog"), ("BR", "mist"), ("HZ", "haze"), ("FU", "smoke"), ("DU", "dust"), ("SA", "sand"))
+
+
+def visibility_m(report: dict) -> float | None:
+    """Prevailing visibility in metres.
+
+    Indian METARs report metres as a 4-digit group ("0500", "9999" = 10 km or
+    more); that exact value is read from the raw report. Otherwise the JSON
+    ``visib`` field (statute miles, "6+" = 10 km or more) is converted.
+    """
+    raw = str(report.get("rawOb") or "")
+    if " CAVOK" in raw:
+        return 10000.0
+    tokens = raw.split()
+    for token in tokens[2:8]:  # station, time, wind, then visibility
+        if len(token) == 4 and token.isdigit():
+            return 10000.0 if token == "9999" else float(token)
+    visib = report.get("visib")
+    if visib is None:
+        return None
+    text = str(visib).strip()
+    try:
+        miles = float(text.rstrip("+"))
+    except ValueError:
+        return None
+    return 10000.0 if text.endswith("+") else round(miles * 1609.34)
+
+
+def fog_reading(report: dict) -> tuple[float | None, str | None]:
+    """Visibility for the fog check, and its cause - or (None, None) when rain or snow is falling."""
+    wx = str(report.get("wxString") or "").upper()
+    if any(code in wx for code in PRECIP):
+        return None, None
+    vis = visibility_m(report)
+    if vis is None:
+        return None, None
+    cause = next((word for code, word in OBSCURATION if code in wx), "low visibility")
+    if "FG" in wx:
+        cause = "patches of fog" if "BCFG" in wx else "shallow fog" if "MIFG" in wx else "fog"
+    return vis, cause
+
+
 def _to_kmh(knots):
     return round(float(knots) * KNOTS_TO_KMH, 1) if isinstance(knots, (int, float)) else None
 
@@ -83,7 +126,9 @@ def parse_metar(report: dict, location: dict) -> dict:
     gust_kmh = _to_kmh(report.get("wgst"))
     code = weather_code_from_wx(report.get("wxString"))
 
-    readings = {"temp_c": temp, "gust_kmh": gust_kmh, "weather_code": code}
+    fog_vis, fog_cause = fog_reading(report)
+    readings = {"temp_c": temp, "gust_kmh": gust_kmh, "weather_code": code,
+                "visibility_m": fog_vis, "visibility_cause": fog_cause}
 
     return {
         "timestamp": observed.isoformat(),

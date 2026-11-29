@@ -22,6 +22,8 @@ Heat (air temp)    : >=40 C medium | >=45 C high (IMD heat-wave, absolute) | >=4
                      IMD also uses departure-from-normal; without climatology we flag, we do not over-claim.
 Cold (air temp)    : <=4 C medium (IMD cold-wave, plains) | <=2 C high (severe)
 Wind gust (km/h)   : >=62 medium (Beaufort 8 gale) | >=89 high (Beaufort 10 storm) | >=118 critical (Beaufort 12)
+Fog (visibility)   : <=500 m medium (IMD moderate fog) | <200 m high (dense) | <50 m critical (very dense)
+                     Airport (METAR) visibility only, and only when no rain/snow is falling.
 WMO weather code   : 95 thunderstorm = medium | 96/99 thunderstorm with hail, 82 violent showers,
                      67 heavy freezing rain = high | 65 heavy rain, 75/86 heavy snow = medium
 
@@ -77,6 +79,10 @@ RAIN_1H = [(100.0, "critical"), (50.0, "high"), (30.0, "medium")]
 HEAT = [(47.0, "critical"), (45.0, "high"), (40.0, "medium")]
 COLD = [(2.0, "high"), (4.0, "medium")]  # <= comparisons, checked lowest first
 GUST = [(118.0, "critical"), (89.0, "high"), (62.0, "medium")]
+# Fog by visibility (IMD fog intensity): very dense < 50 m, dense < 200 m, moderate <= 500 m.
+# Shallow fog (500-999 m) is not treated as a hazard. <= comparisons, checked lowest first.
+FOG = [(49.0, "critical"), (199.0, "high"), (500.0, "medium")]
+FOG_NAMES = {"medium": "moderate", "high": "dense", "critical": "very dense"}
 
 
 @dataclass
@@ -133,6 +139,18 @@ def classify_readings(readings: dict[str, float | int | None]) -> list[Hazard]:
     sev = _ge(g, GUST)
     if sev:
         hazards.append(Hazard("wind", sev, f"wind gust {g:.0f} km/h"))
+
+    # Fog / low visibility. Only measured (airport) visibility is used: the weather
+    # model's visibility is unreliable (it stayed above 5 km at Amritsar during an
+    # IMD orange fog warning). Adapters set visibility_m only when no rain/snow is
+    # falling, so a downpour is not mistaken for fog.
+    vis = readings.get("visibility_m")
+    if vis is not None:
+        for threshold, sev_f in FOG:  # lowest threshold first
+            if vis <= threshold:
+                cause = readings.get("visibility_cause") or "fog"
+                hazards.append(Hazard("fog", sev_f, f"visibility {vis:.0f} m ({cause}, IMD {FOG_NAMES[sev_f]} fog range)"))
+                break
 
     code = readings.get("weather_code")
     if code is not None and int(code) in WMO_HAZARDS:

@@ -11,7 +11,8 @@ The chat window on the dashboard. It answers **from LUVIA's database first**, an
    | `get_imd_warnings` | Official IMD district warnings, today + 4 days (`imd_district_warnings`) |
    | `get_disaster_alerts` | Active NDMA SACHET alerts (`official_alerts`) |
    | `get_luvia_readings` | LUVIA's newest reading per city: severity, trust status, reasons, evidence (`events` + `sources`) |
-   | `get_recent_hazards` | Hazards LUVIA measured in the last N days |
+   | `get_recent_hazards` | Hazards LUVIA measured in the last N days (incl. fog) |
+   | `get_air_quality` | India's CPCB AQI, PM2.5, PM10 and main pollutant per city (`air_quality`) |
    | `get_luvia_guide` | How LUVIA works (sources, thresholds, what "verified" means) |
    | `get_weather_forecast` | Live current weather and forecast for any place (Open-Meteo) |
 

@@ -17,6 +17,8 @@ from sqlalchemy import text
 
 from backend.app.ai.severity import SEVERITY_RANK, decide
 from backend.app.database import engine
+from backend.app.ingestion.adapters.air_quality_adapter import fetch_air_quality
+from backend.app.services.air_quality_persistence import save_air_quality
 from backend.app.ingestion.adapters.imd_radar_adapter import classify_rain, fetch_radar_images, rain_at
 from backend.app.ingestion.adapters.imd_station_adapter import fetch_imd_station_observations
 from backend.app.ingestion.adapters.imd_warning_adapter import fetch_imd_district_warnings
@@ -46,8 +48,10 @@ HAZARD_EVENT_TYPES = {
     "wind": "strong_wind",
     "thunder": "thunderstorm",
     "snow": "snow",
+    "fog": "fog",
 }
 HAZARD_TITLES = {
+    "fog": "Fog / low visibility",
     "heavy_rainfall": "Heavy rainfall",
     "heat": "High temperature",
     "cold_wave": "Cold conditions",
@@ -188,6 +192,16 @@ def _merge_into_event(connection, event_id: int, metar_event: dict) -> None:
 
     update_assessment(connection, event_id, severity, status, confidence, reasons)
 
+    # A hazard only the airport can measure (e.g. fog: visibility) turns a routine
+    # model reading into that hazard event, so it shows up as fog on the dashboard.
+    metar_type = metar_event["event_type"]
+    if om_type == "weather_observation" and metar_type != "weather_observation":
+        city = metar_event["location"]["name"]
+        connection.execute(
+            text("UPDATE events SET event_type = :t, title = :title WHERE event_id = :id"),
+            {"t": metar_type, "title": f"{HAZARD_TITLES.get(metar_type, 'Weather observation')} — {city}", "id": event_id},
+        )
+
 
 def ingest_metar():
     """Attach METARs to the matching Open-Meteo event, or store them on their own."""
@@ -304,6 +318,13 @@ def ingest_sachet():
     return _summary("SACHET", len(alerts), failures, already_stored=len(known), **result)
 
 
+def ingest_air_quality():
+    """Hourly CPCB AQI per city from the Open-Meteo air-quality model (table air_quality)."""
+    rows, failures = fetch_air_quality()
+    result = save_air_quality(rows) if rows else {"saved": 0}
+    return _summary("AIR_QUALITY", len(rows), failures, **result)
+
+
 def ingest_observations():
     """Open-Meteo, then METAR, then radar, in sequence, so each can attach to fresh model events.
 
@@ -330,11 +351,12 @@ INGESTORS = {
     "radar": ingest_radar,
     "sachet": ingest_sachet,
     "imd_station": ingest_imd_stations,
+    "air_quality": ingest_air_quality,
 }
 
 # Jobs that write the same tables share one lock. Every job that creates or
 # updates events is in the "events" group.
-LOCK_GROUP = {"imd_warnings": "imd_warnings", "sachet": "sachet"}
+LOCK_GROUP = {"imd_warnings": "imd_warnings", "sachet": "sachet", "air_quality": "air_quality"}
 
 
 def run_ingestor(name: str) -> dict:

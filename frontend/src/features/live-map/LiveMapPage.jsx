@@ -9,6 +9,7 @@ import StateTreemap from '../../components/StateTreemap';
 import OfficialAlertsPanel from './OfficialAlertsPanel';
 import LiveWeatherCard from './LiveWeatherCard';
 import { groupByLocation } from '../../services/eventGrouping';
+import { LIVE_WINDOW_HOURS } from '../../constants/config';
 import { isPriority, needsReview, isVerified, isCorroborated, normalizeSeverity, severityRank, normalizeVerification, VERIFICATION } from '../../constants/severity';
 
 const ALL_TYPES = 'All event types';
@@ -19,7 +20,7 @@ const pretty = (s) => String(s).replaceAll('_', ' ');
 const eventKey = (e, index) => e.incident_id ?? e.event_id ?? e.id ?? `${e.city}-${e.timestamp}-${index}`;
 
 export default function LiveMapPage({
-  events, selected, setSelected, refreshing, loading, error, lastUpdated, onRefresh, mode, onVerify, imd
+  events, selected, setSelected, refreshing, loading, error, lastUpdated, onRefresh, mode, onVerify, imd, air
 }) {
   const [search, setSearch] = useState('');
   const [type, setType] = useState(ALL_TYPES);
@@ -75,6 +76,8 @@ export default function LiveMapPage({
       // Every live record is a measurement; hazardous ones carry a hazard event_type.
       observations: all.length,
       records: all.length,
+      // Same per-location grouping as the map and the State activity tiles.
+      places: groupByLocation(all).length,
       priorityEvents: all.filter((e) => isPriority(e.severity)).length,
       review: all.filter((e) => needsReview(e.verification_status)).length,
       verified: all.filter((e) => isVerified(e.verification_status)).length,
@@ -175,7 +178,7 @@ export default function LiveMapPage({
           <i />{mode === 'demo' ? 'DEMO DATA' : 'CONNECTED DATA'}
         </span>
         <span>
-          {loading ? 'Loading weather data…' : error ? `Data unavailable: ${error}` : `${totals.observations} weather observations · ${filtered.length} shown of ${totals.records} loaded records`}
+          {loading ? 'Loading weather data…' : error ? `Data unavailable: ${error}` : `${totals.observations} weather readings from ${totals.places} places · ${filtered.length} shown of ${totals.records} loaded readings`}
         </span>
         <span className="last-updated">
           Last update: {lastUpdated ? lastUpdated.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) : '—'}
@@ -222,7 +225,14 @@ export default function LiveMapPage({
       </div>
 
       <div className="stats-grid">
-        <StatCard label="Weather observations" value={totals.observations} tone="blue" sub={mode === 'demo' ? 'Synthetic demo records' : 'Live readings in the loaded window'} />
+        <StatCard
+          label={mode === 'demo' ? 'Weather readings' : `Weather readings (${LIVE_WINDOW_HOURS} h)`}
+          value={totals.observations}
+          tone="blue"
+          sub={mode === 'demo'
+            ? 'Synthetic demo records'
+            : `From ${totals.places} places · every place reports every 15 min, so each one is counted many times`}
+        />
         <StatCard label="High priority" value={highValue} tone="red" sub={highSub} />
         <StatCard label="Needs review" value={totals.review} tone="amber" sub="High-severity or awaiting assessment" />
         <StatCard label="Verified" value={totals.verified} tone="green" sub={`Hazards confirmed by IMD or radar · ${totals.corroborated} readings corroborated by independent sources`} />
@@ -237,7 +247,7 @@ export default function LiveMapPage({
         </div>
 
         <div className="side-column" ref={detailsRef}>
-          <EventDetails event={selectedLive} onClose={() => setSelected(null)} onVerify={onVerify} mode={mode} />
+          <EventDetails event={selectedLive} onClose={() => setSelected(null)} onVerify={onVerify} mode={mode} airCities={air?.cities} />
         </div>
       </div>
 

@@ -3,7 +3,7 @@
     python -m backend.app.ingestion.run_live                 # every source, IMD warnings first
     python -m backend.app.ingestion.run_live --source metar  # one source
 
-Sources: imd_warnings, observations (= openmeteo then metar), openmeteo, metar,
+Sources: imd_warnings, observations (= openmeteo then metar then radar), openmeteo, metar, radar, air_quality,
 sachet, imd_station.
 The API server runs the same jobs on a schedule (services/ingestion_scheduler.py).
 """
@@ -26,7 +26,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     # IMD warnings first; "observations" already runs Open-Meteo then METAR.
-    sources = args.source or ["imd_warnings", "observations", "sachet", "imd_station"]
+    sources = args.source or ["imd_warnings", "observations", "sachet", "imd_station", "air_quality"]
     for name in sources:
         print(f"\n=== {name} ===")
         try:

@@ -3,6 +3,7 @@ import {
   ResponsiveContainer, AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, LabelList, ReferenceLine
 } from 'recharts';
 import { Info, MapPin, ShieldCheck, AlertTriangle, CloudLightning, Lightbulb } from 'lucide-react';
+import { aqiCategory } from '../../services/airQualityService';
 import { VERIFICATION, normalizeSeverity, normalizeVerification, severityRank } from '../../constants/severity';
 import { dayOne, isRealWarning } from '../../services/imdWarningService';
 import './analytics.css';
@@ -42,8 +43,11 @@ const IMD_LEVELS = [
 ];
 const HAZARD_NAMES = {
   heavy_rainfall: 'Heavy rainfall', thunderstorm: 'Thunderstorm', heat: 'Heat', cold_wave: 'Cold',
-  strong_wind: 'Strong wind', snow: 'Snow'
+  strong_wind: 'Strong wind', snow: 'Snow', fog: 'Fog / low visibility'
 };
+
+// Air pollution counts as a hazard above AQI 200 (CPCB "Poor": most people feel discomfort).
+const AQI_HAZARD = 200;
 
 const placeKey = (e) => `${e.city ?? ''}|${e.state ?? ''}`;
 const time = (e) => Date.parse(e.timestamp) || 0;
@@ -233,8 +237,13 @@ function Empty({ children }) {
 const axis = { stroke: C.axis, tick: { fill: C.muted, fontSize: 12 }, tickLine: false };
 
 // ---- page -------------------------------------------------------------------
-export default function AnalyticsPage({ events, imd }) {
+export default function AnalyticsPage({ events, imd, air }) {
   const places = useMemo(() => latestPerPlace(events), [events]);
+
+  const airNow = useMemo(
+    () => (air?.cities || []).filter((c) => c.aqi != null).sort((a, b) => b.aqi - a.aqi),
+    [air?.cities]
+  );
   const { points: trend, sessions, recordedMs } = useMemo(() => flaggedTrend(events), [events]);
   const tickOf = useMemo(() => new Map(trend.map((p) => [p.key, p.tick])), [trend]);
 
@@ -264,16 +273,25 @@ export default function AnalyticsPage({ events, imd }) {
     return TRUST.map((t) => ({ ...t, value: counts[t.key], textDark: t.key === 'needs_review' }));
   }, [events, places]);
 
+  // Every hazard LUVIA watches is listed, with 0 for those that did not happen, so
+  // "only cold" reads as "we watch 8 hazards and only cold occurred".
+  // Air pollution is one of them: cities whose latest CPCB AQI is Poor or worse
+  // (above 200, where most people feel discomfort), listed worst first with their AQI.
   const hazards = useMemo(() => {
-    const map = new Map();
+    const map = new Map(Object.keys(HAZARD_NAMES).map((k) => [k, new Set()]));
     for (const e of events) {
-      if (!HAZARD_NAMES[e.event_type]) continue;
-      if (!map.has(e.event_type)) map.set(e.event_type, new Set());
-      map.get(e.event_type).add(e.city || '?');
+      if (map.has(e.event_type)) map.get(e.event_type).add(e.city || '?');
     }
-    return [...map].map(([k, cities]) => ({ name: HAZARD_NAMES[k], places: cities.size, cities: [...cities].sort() }))
-      .sort((a, b) => b.places - a.places);
-  }, [events]);
+    const weather = [...map].map(([k, cities]) => ({ name: HAZARD_NAMES[k], short: HAZARD_NAMES[k].toLowerCase(), places: cities.size, cities: [...cities].sort() }));
+    const polluted = airNow.filter((c) => c.aqi > AQI_HAZARD);
+    const airRow = {
+      name: 'Air pollution', short: 'air pollution (AQI above 200)', air: true, places: polluted.length,
+      cities: polluted.map((c) => `${c.city} ${c.aqi}`),
+      detail: polluted.map((c) => ({ city: c.city, aqi: c.aqi, category: c.category }))
+    };
+    return [...weather, airRow].sort((a, b) => b.places - a.places || a.name.localeCompare(b.name));
+  }, [events, airNow]);
+  const hazardsSeen = hazards.filter((h) => h.places > 0);
 
   const states = useMemo(() => {
     const map = new Map();
@@ -422,24 +440,25 @@ export default function AnalyticsPage({ events, imd }) {
         </Card>
 
         <Card icon={CloudLightning} title="What kind of hazards did we measure?"
-          question="Hazards seen in LUVIA's own readings in the last 48 hours."
-          insight={hazards.length
-            ? `Most common: ${hazards[0].name.toLowerCase()}, in ${plural(hazards[0].places, 'place')} (${hazards[0].cities.slice(0, 4).join(', ')}${hazards[0].cities.length > 4 ? ', …' : ''}).`
-            : 'No hazard was measured in the last 48 hours; every reading was within normal limits.'}
+          question={`LUVIA watches ${hazards.length} kinds of hazard, including air pollution. Which ones showed up?`}
+          insight={hazardsSeen.length
+            ? `Most common: ${hazardsSeen[0].short}, in ${plural(hazardsSeen[0].places, 'place')} (${hazardsSeen[0].cities.slice(0, 4).join(', ')}${hazardsSeen[0].cities.length > 4 ? ', …' : ''}).${hazardsSeen.length < hazards.length ? ` ${hazards.length - hazardsSeen.length} of the ${hazards.length} hazards did not occur.` : ''}`
+            : `None of the ${hazards.length} hazards occurred in the last 48 hours; every reading was within normal limits.`}
           points={[
-            'Each bar is a type of hazard; its length is how many different places had it.',
-            'Routine readings with nothing unusual are left out.',
-            'Floods, cyclones and landslides are not measured by LUVIA; they appear under Disaster alerts on the Live Map.'
+            'Each bar is a type of hazard; its length is how many different places had it (weather: last 48 hours). A 0 means LUVIA watched for it and it did not happen.',
+            `Air pollution counts cities whose latest AQI (India's CPCB scale, 0-500) is above 200, "Poor" or worse. Hover the bar to see each city's AQI. AQI comes from a computer model (CAMS), not ground stations.`,
+            'Fog is measured from airport visibility (IMD levels: 500 m or less is moderate fog, under 200 m dense).',
+            'Floods, cyclones and landslides appear under Disaster alerts on the Live Map.'
           ]}
-          table={{ columns: ['Hazard', 'Places', 'Where'], rows: hazards.map((h) => [h.name, h.places, h.cities.join(', ')]) }}>
+          table={{ columns: ['Hazard', 'Places', 'Where'], rows: hazards.map((h) => [h.name, h.places, h.cities.join(', ') || '-']) }}>
           {hazards.length ? (
             <div className="ax-chart" style={{ height: 70 + hazards.length * 38 }}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={hazards} layout="vertical" margin={{ top: 4, right: 34, left: 4, bottom: 0 }}>
                   <CartesianGrid stroke={C.grid} horizontal={false} />
-                  <XAxis type="number" {...axis} allowDecimals={false} />
-                  <YAxis type="category" dataKey="name" {...axis} axisLine={false} width={110} />
-                  <Tooltip content={<ChartTooltip />} cursor={{ fill: 'rgba(37,125,224,.06)' }} />
+                  <XAxis type="number" {...axis} allowDecimals={false} domain={[0, (max) => Math.max(1, max)]} />
+                  <YAxis type="category" dataKey="name" {...axis} axisLine={false} width={165} />
+                  <Tooltip content={<HazardTooltip />} cursor={{ fill: 'rgba(37,125,224,.06)' }} />
                   <Bar isAnimationActive={false} dataKey="places" name="" fill={C.blue} barSize={18} radius={[0, 4, 4, 0]}
                     label={{ position: 'right', fill: C.ink, fontSize: 12, fontWeight: 700 }} />
                 </BarChart>
@@ -566,6 +585,30 @@ function loneDot(data, key, color) {
       ? <circle key={`${key}-${index}`} cx={cx} cy={cy} r={4} fill={color} stroke="#fff" strokeWidth={2} />
       : <g key={`${key}-${index}`} />;
   };
+}
+
+/** Hazard bar tooltip: how many places, and which (with AQI for air pollution). */
+function HazardTooltip({ active, payload }) {
+  if (!active || !payload?.length) return null;
+  const h = payload[0].payload;
+  return (
+    <div className="ax-tooltip">
+      <div className="ax-tooltip-title">{h.name}</div>
+      <div className="ax-tooltip-row"><i style={{ background: C.blue }} /><strong>{h.places}</strong><span>{h.places === 1 ? 'place' : 'places'}</span></div>
+      {h.air && h.detail.length > 0 && (
+        <div className="ax-tooltip-sub">
+          {h.detail.slice(0, 8).map((c) => (
+            <div key={c.city} className="ax-aq-line">
+              <i style={{ background: aqiCategory(c.category)?.color }} />{c.city}: <b>{c.aqi}</b> {c.category}
+            </div>
+          ))}
+          {h.detail.length > 8 && <div>… and {h.detail.length - 8} more (see the numbers)</div>}
+        </div>
+      )}
+      {!h.air && h.cities.length > 0 && <div className="ax-tooltip-sub">{h.cities.join(', ')}</div>}
+      {h.places === 0 && <div className="ax-tooltip-sub">{h.air ? 'No city has AQI above 200 right now.' : 'Did not occur in the last 48 hours.'}</div>}
+    </div>
+  );
 }
 
 function StateTooltip({ active, payload }) {

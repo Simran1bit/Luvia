@@ -16,6 +16,7 @@ from backend.app.api.imd_warnings import router as imd_warnings_router
 from contextlib import asynccontextmanager
 
 from backend.app.api.alerts import router as alerts_router
+from backend.app.api.air_quality import router as air_quality_router
 from backend.app.services.ingestion_scheduler import (
     start_ingestion_scheduler,
     stop_ingestion_scheduler,
@@ -71,6 +72,7 @@ app.include_router(map_router)
 app.include_router(verification_router)
 app.include_router(imd_warnings_router)
 app.include_router(alerts_router)
+app.include_router(air_quality_router)
 app.include_router(chatbot_router)
 
 @app.get("/") #Decorator

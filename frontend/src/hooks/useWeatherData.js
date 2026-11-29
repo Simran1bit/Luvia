@@ -3,12 +3,14 @@ import { REFRESH_INTERVAL, USE_MOCK_DATA } from '../constants/config';
 import { getEvents } from '../services/eventService';
 import { getImdWarnings } from '../services/imdWarningService';
 import { enrichEvents, summarizeImd } from '../services/riskService';
+import { getAirQuality } from '../services/airQualityService';
 
 /**
  * One hook feeds every page:
  *   events  -> backend events, enriched with today's IMD district alerts
  *   imd     -> raw IMD warning list + loading/error state + summary counts
- * IMD failing never blocks events (and vice-versa).
+ *   air     -> newest CPCB AQI per city (shown beside the weather, not mixed into it)
+ * None of the three failing blocks the others.
  */
 export function useWeatherData() {
   const [rawEvents, setRawEvents] = useState([]);
@@ -23,6 +25,9 @@ export function useWeatherData() {
   const [imdError, setImdError] = useState('');
   const [imdUpdatedAt, setImdUpdatedAt] = useState(null);
 
+  const [airCities, setAirCities] = useState([]);
+  const [airError, setAirError] = useState('');
+
   const inFlight = useRef(false);
   const lastUpdatedRef = useRef(null);
 
@@ -36,7 +41,9 @@ export function useWeatherData() {
     const imdJob = USE_MOCK_DATA ? Promise.resolve(null) : getImdWarnings({ limit: 756 });
     setImdLoading(!USE_MOCK_DATA);
 
-    const [eventsResult, imdResult] = await Promise.allSettled([eventsJob, imdJob]);
+    const airJob = USE_MOCK_DATA ? Promise.resolve(null) : getAirQuality();
+
+    const [eventsResult, imdResult, airResult] = await Promise.allSettled([eventsJob, imdJob, airJob]);
 
     if (eventsResult.status === 'fulfilled') {
       setRawEvents(eventsResult.value.events);
@@ -59,6 +66,13 @@ export function useWeatherData() {
       setImdError(imdResult.reason?.message || 'Unable to fetch IMD warnings');
     }
 
+    if (airResult.status === 'fulfilled') {
+      if (airResult.value) setAirCities(airResult.value.cities);
+      setAirError('');
+    } else {
+      setAirError(airResult.reason?.message || 'Unable to fetch air quality');
+    }
+
     inFlight.current = false;
     setLoading(false);
     setRefreshing(false);
@@ -77,6 +91,7 @@ export function useWeatherData() {
   return {
     events, mode, loading, refreshing, error, lastUpdated,
     imd: { warnings: imdWarnings, loading: imdLoading, error: imdError, updatedAt: imdUpdatedAt, summary: imdSummary },
+    air: { cities: airCities, error: airError },
     refresh: () => refresh(false)
   };
 }

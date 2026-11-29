@@ -295,14 +295,45 @@ def get_weather_forecast(place: str, days: int = 3) -> dict:
     }
 
 
+# --------------------------------------------------------------- air quality
+def get_air_quality(place: str | None = None) -> dict:
+    """India's CPCB AQI per city (Open-Meteo / CAMS model), newest hourly values."""
+    from backend.app.services.air_quality_persistence import latest_air_quality
+
+    names = None
+    if not _blank(place):
+        names = [loc["location_name"] for loc in _registry_matches(place)] or [place]
+    with engine.connect() as connection:
+        rows = latest_air_quality(connection, names)
+    source = DB_SOURCE + " (air quality: CPCB AQI from the Open-Meteo/CAMS model)"
+    if not rows:
+        return {"found": False, "source": source,
+                "note": f"LUVIA has no air-quality data for '{place}'. It covers 58 major Indian cities." if names
+                else "No recent air-quality data is stored."}
+    rows.sort(key=lambda r: -(r["aqi"] or 0))
+    cities = [{
+        "city": r["city"], "state": r["state"], "aqi": r["aqi"], "category": r["category"],
+        "main_pollutant": r["dominant"], "pm2_5_24h_avg_ugm3": r["pm2_5"], "pm10_24h_avg_ugm3": r["pm10"],
+        "time": _ist(r["observed_at"]),
+    } for r in rows[:15 if names is None else 10]]
+    return {
+        "found": True, "source": source,
+        "scale": "CPCB: 0-50 Good, 51-100 Satisfactory, 101-200 Moderate, 201-300 Poor, 301-400 Very Poor, 401-500 Severe",
+        "note": "Model estimate (about 40 km grid), not a ground station; good for trends and comparing cities.",
+        "cities": cities if names else {"worst_15": cities, "cities_total": len(rows)},
+    }
+
+
 # --------------------------------------------------------------- LUVIA guide
 LUVIA_GUIDE = """\
 LUVIA watches the weather in 58 major Indian cities and checks it against independent sources.
 Sources: Open-Meteo weather model (every 15 min, an estimate), airport METAR reports (real instruments),
 IMD Doppler radar images (LUVIA reads rain within 10 km of a city), IMD district warnings (official, every 30 min),
-NDMA SACHET disaster alerts (official, every 10 min).
+NDMA SACHET disaster alerts (official, every 10 min), and hourly air quality (CPCB AQI from the Open-Meteo/CAMS model,
+shown separately: it does not change weather severity).
 Severity (official IMD thresholds): rain 24 h >= 64.5 mm medium, >= 115.6 high, >= 204.5 critical; heat >= 40 C medium,
->= 45 high, >= 47 critical; cold <= 4 C medium, <= 2 C high; wind gusts >= 62 km/h medium, >= 89 high, >= 118 critical.
+>= 45 high, >= 47 critical; cold <= 4 C medium, <= 2 C high; wind gusts >= 62 km/h medium, >= 89 high, >= 118 critical;
+fog (airport visibility): <= 500 m medium, < 200 m high, < 50 m critical (IMD moderate / dense / very dense fog).
 An IMD orange/red warning raises a reading to high/critical; yellow raises it to medium.
 Trust status: unverified = not confirmed by a second source (not bad); corroborated = a routine reading that independent
 sources (airport, model, radar) agree on; verified = a real hazard confirmed by two independent sources (IMD orange/red
@@ -320,6 +351,7 @@ def get_luvia_guide(topic: str | None = None) -> dict:
 # ------------------------------------------------------------------ registry
 TOOLS = {
     "get_luvia_guide": get_luvia_guide,
+    "get_air_quality": get_air_quality,
     "get_imd_warnings": get_imd_warnings,
     "get_disaster_alerts": get_disaster_alerts,
     "get_luvia_readings": get_luvia_readings,
@@ -334,6 +366,10 @@ TOOL_SCHEMAS = [
         "description": "How LUVIA itself works: its data sources, severity thresholds, what verified / corroborated / needs review / unverified mean, IMD colour levels.",
         "parameters": {"type": "object", "properties": {"topic": {"type": "string"}}}}},
     {"type": "function", "function": {
+        "name": "get_air_quality",
+        "description": "Air quality (India's CPCB AQI, PM2.5, PM10, main pollutant) for a city or state, or the most polluted cities in India. Use for AQI, pollution, smog or 'is the air safe' questions.",
+        "parameters": {"type": "object", "properties": {"place": _PLACE}}}},
+    {"type": "function", "function": {
         "name": "get_imd_warnings",
         "description": "Official IMD district warnings (green/yellow/orange/red, with type such as heavy rain, fog, cold wave) for today and the next 4 days, from LUVIA's database. Use for any question about IMD warnings or weather warnings for a place.",
         "parameters": {"type": "object", "properties": {"place": _PLACE}}}},
@@ -347,11 +383,11 @@ TOOL_SCHEMAS = [
         "parameters": {"type": "object", "properties": {"place": _PLACE}}}},
     {"type": "function", "function": {
         "name": "get_recent_hazards",
-        "description": "Hazards LUVIA measured recently (heavy rainfall, thunderstorm, heat, cold wave, strong wind, snow) in its 58 cities, for the last N days.",
+        "description": "Hazards LUVIA measured recently (heavy rainfall, thunderstorm, heat, cold wave, strong wind, snow, fog / low visibility) in its 58 cities, for the last N days.",
         "parameters": {"type": "object", "properties": {
             "place": _PLACE,
             "days": {"type": "integer", "description": "How many days back (1-365). Default 7."},
-            "hazard": {"type": "string", "description": "Optional: heavy_rainfall, thunderstorm, heat, cold_wave, strong_wind or snow."}}}}},
+            "hazard": {"type": "string", "description": "Optional: heavy_rainfall, thunderstorm, heat, cold_wave, strong_wind, snow or fog."}}}}},
     {"type": "function", "function": {
         "name": "get_weather_forecast",
         "description": "Current weather and daily forecast (up to 7 days) for any place, live from Open-Meteo. Use for 'weather now', 'temperature', 'will it rain tomorrow'.",
