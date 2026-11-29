@@ -294,3 +294,17 @@ li.city-search-none { cursor: default; color: #7a8ca0; font-size: 14px; }
 .stats-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 @media (max-width: 1250px) { .stats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 780px) { .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Stat cards: short line + "i" pop-over with the full explanation. */
+.stat-card { overflow: visible; }
+.stat-card:after { right: 0; top: 0; width: 58px; height: 58px; border-radius: 0 13px 0 100%; }
+.stat-card.info-open { z-index: 30; }
+.stat-label { display: flex; align-items: center; gap: 6px; }
+.stat-info-button { display: grid; place-items: center; width: 24px; height: 24px; margin-left: auto; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #8a9bb0; position: relative; z-index: 1; }
+.stat-info-button:hover, .stat-card.info-open .stat-info-button { background: #e8f2fd; color: #1e65a8; }
+.stat-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stat-info { position: absolute; top: calc(100% + 6px); left: 0; right: 0; min-width: 250px; padding: 12px 30px 4px 14px; background: #fff; border: 1px solid #dce7f1; border-radius: 12px; box-shadow: 0 12px 30px rgba(20, 47, 80, .18); font-size: 15px; line-height: 1.5; color: #2a445f; }
+.stat-info p { margin: 0 0 8px; }
+.stat-info-close { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: #8a9bb0; }
+.stat-info-close:hover { background: #eef4fa; color: #1e65a8; }
+.stats-grid > .stat-card:last-child .stat-info { left: auto; right: 0; }

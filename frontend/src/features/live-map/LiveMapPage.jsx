@@ -105,10 +105,6 @@ export default function LiveMapPage({
   const imdOk = (imd?.warnings?.length ?? 0) > 0;
   const imdSummary = imd?.summary ?? { red: 0, orange: 0, yellow: 0, priority: 0 };
   const highValue = imdOk ? imdSummary.priority : totals.priorityEvents;
-  const highSub = imdOk
-    ? `Districts in India with an IMD orange or red warning today (${imdSummary.red} red · ${imdSummary.orange} orange). Separately, ${totals.priorityEvents} LUVIA readings were high in ${LIVE_WINDOW_HOURS} h`
-    : 'High / critical severity reports';
-
   const hasFilter = search || type !== ALL_TYPES || status !== ALL_STATUSES || severity !== 'all' || range !== 'all' || stateFilter;
   const clear = () => {
     setSearch(''); setType(ALL_TYPES); setStatus(ALL_STATUSES); setSeverity('all'); setRange('all'); setStateFilter(null);
@@ -169,27 +165,50 @@ export default function LiveMapPage({
         </a>
       </div>
 
+      {/* One short line per card; the full explanation sits behind each card's "i" button. */}
       <div className="stats-grid">
         <StatCard
           label={mode === 'demo' ? 'Weather readings' : `Weather readings (${LIVE_WINDOW_HOURS} h)`}
           value={totals.observations}
           tone="blue"
-          sub={mode === 'demo'
-            ? 'Synthetic demo records'
-            : `From ${totals.places} places · every place reports every 15 min, so each one is counted many times`}
+          sub={mode === 'demo' ? 'Synthetic demo records' : `From ${totals.places} places`}
+          info={mode === 'demo' ? null : <>
+            <p>Every reading LUVIA stored in the last {LIVE_WINDOW_HOURS} hours, from {totals.places} places.</p>
+            <p>Each place sends a new reading every 15 minutes, so every place is counted many times. That is why this number is big.</p>
+            <p>A reading is a measurement, not a problem.</p>
+          </>}
         />
-        <StatCard label="High priority" value={highValue} tone="red" sub={highSub} />
+        <StatCard label="High priority" value={highValue} tone="red"
+          sub={imdOk ? 'IMD orange / red districts today' : 'High / critical readings'}
+          info={imdOk ? <>
+            <p>Districts in India with an official <b>IMD orange or red warning</b> today: {imdSummary.red} red, {imdSummary.orange} orange.</p>
+            <p>This covers all of India (about 750 districts), not only LUVIA's {totals.places} cities.</p>
+            <p>Separately, {totals.priorityEvents} of LUVIA's own readings were high or critical in the last {LIVE_WINDOW_HOURS} h.</p>
+          </> : <p>IMD warnings are not loaded yet, so this counts LUVIA's own high and critical readings.</p>} />
         <StatCard label="Needs review" value={totals.reviewPlaces} tone="amber"
-          sub={`Places with something serious not yet confirmed, or sources that disagree · ${totals.review} readings in ${LIVE_WINDOW_HOURS} h`} />
+          sub="Places to look at"
+          info={<>
+            <p>Places where <b>something serious is not confirmed yet</b>, or where the sources disagree.</p>
+            <p>Example: IMD warns of fog, but no fog has been measured yet.</p>
+            <p>Counted per place, like the map. That is {totals.review} readings in the last {LIVE_WINDOW_HOURS} h.</p>
+          </>} />
         {/* Trust at a glance: places whose reading is backed by 2+ independent sources
             (normal weather where sources agree + dangers confirmed by 2 sources). */}
         <StatCard label="Double-checked" tone="blue"
           value={<>{totals.verifiedPlaces + totals.corroboratedPlaces}<small className="stat-of"> of {totals.places}</small></>}
-          sub={`Places where 2 or more independent sources agree (${totals.corroboratedPlaces} normal weather + ${totals.verifiedPlaces} confirmed danger${totals.verifiedPlaces === 1 ? '' : 's'})`} />
+          sub="Places where sources agree"
+          info={<>
+            <p>Places backed by <b>2 or more independent sources that agree</b>: an airport station, the weather model and the IMD radar.</p>
+            <p>{totals.corroboratedPlaces} with normal weather, plus {totals.verifiedPlaces} confirmed danger{totals.verifiedPlaces === 1 ? '' : 's'}.</p>
+            <p>The other places have only one source right now. They are not wrong, just not double-checked.</p>
+          </>} />
         <StatCard label="Confirmed dangers" tone="green" value={totals.verifiedPlaces}
-          sub={totals.dangers.length
-            ? <>{totals.dangers.join(', ')}<br />Each confirmed by 2 independent sources or a reviewer</>
-            : 'No danger confirmed right now. This grows only when real bad weather is confirmed by 2 sources.'} />
+          sub={totals.dangers.length ? totals.dangers.join(', ') : 'None right now'}
+          info={<>
+            <p>Places with a <b>real danger</b> (fog, cold, heavy rain…) confirmed by <b>2 independent sources</b> or by a reviewer.</p>
+            <p>Example: the model and the airport thermometer both measured cold-wave temperatures.</p>
+            <p>It only counts dangers, so it is small on calm days.</p>
+          </>} />
       </div>
 
       {/* Search and filters sit right above the map and list they control. */}

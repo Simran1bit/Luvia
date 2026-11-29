@@ -380,6 +380,9 @@ A thin line under the filter bar that says, for example:
 
 ### 5.6 The five number cards
 
+Each card shows a big number and one short line. Tap the small **ⓘ** in the
+card's corner for the full explanation below (Esc or × closes it).
+
 | Card | What it counts |
 |---|---|
 | **Weather readings (48 h)** | How many weather readings were loaded (last 48 hours), and from how many places. Each place sends a new reading every 15 minutes, so every place is counted many times and this number is naturally large. That is why it is much bigger than the State activity tiles, which count each place once. A reading is a *measurement*, not necessarily a problem. |

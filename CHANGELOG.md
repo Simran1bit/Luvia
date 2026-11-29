@@ -5,6 +5,30 @@ Newest entries first. Each entry says **what** changed, **why**, and **where in 
 
 ---
 
+## 2026-11-29 — Dashboard cards: one short line each, details behind an ⓘ button
+
+### In simple words
+
+**What was the problem?** Each of the five number cards had two or three lines of small text under the number, e.g. *"From 58 places · every place reports every 15 min, so each one is counted many times"*. Together it was a wall of text and felt intimidating.
+
+**How we fixed it:** Each card now shows **only the number and one short line**, like "From 58 places", "IMD orange / red districts today", "Places to look at", "Places where sources agree", or "Leh · cold, Amritsar · fog". The full explanation moved behind a small **ⓘ** button in the card's corner.
+
+**How it works now:** tap ⓘ and a small box opens under the card, explaining in 2–3 short sentences what the number means, with an example. Click anywhere else, press Esc or press × to close it.
+
+### Technical details
+
+- **`components/StatCard.jsx`** was rewritten:
+  - a new `info` prop and an ⓘ button (`aria-expanded`)
+  - a pop-over that closes on an outside click or Esc
+- **`LiveMapPage.jsx`:** short `sub` lines plus an `info` block for all five cards; `highSub` was removed.
+- **`styles/risk-additions.css`:**
+  - `.stat-card` is `overflow: visible`, and its decorative corner circle is now a quarter circle inside the card
+  - new `.stat-info*` pop-over styles; the last card's pop-over is right-aligned
+  - `.stat-sub` stays on one line
+- **Docs:** a note in §5.6 of `docs/HOW_LUVIA_WORKS.md`.
+
+---
+
 ## 2026-11-29 — Fifth card "Confirmed dangers"; "High priority" no longer jumps between 16 and 47
 
 ### In simple words
