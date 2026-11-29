@@ -420,7 +420,9 @@ The box under Regional activity.
 
 ### 5.10 Recent incidents ("LATEST REPORTS · PRIORITY FIRST")
 
-The list on the right side, under the details panel.
+The list on the left side, under "Disaster alerts". When you click a row,
+its details open in the panel on the right, and the page scrolls up to it
+by itself.
 
 - **What it is:** **one row per place**, after your filters. Each city gets
   a new reading every 15 minutes, so showing every reading would repeat the

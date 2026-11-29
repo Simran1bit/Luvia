@@ -37,6 +37,8 @@
 .list-more { width: 100%; border: 0; border-top: 1px solid #edf1f5; background: #f7fafc; color: #2a7dc3; font-size: 14px; font-weight: 700; padding: 11px; }
 .list-more:hover { background: #eef7ff; }
 .event-list-panel .event-list { max-height: 560px; overflow-y: auto; }
+/* Room above the details panel when the page scrolls to it. */
+.side-column { scroll-margin-top: 12px; }
 
 /* ---- Event details: "why flagged" ------------------------------------ */
 .risk-block { margin: 0 0 14px; padding: 12px; border-radius: 10px; background: #fff8ec; border: 1px solid #f6e1b8; }

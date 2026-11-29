@@ -5,16 +5,90 @@ Newest entries first. Each entry says **what** changed, **why**, and **where in 
 
 ---
 
+## 2026-11-29 — Page scrolls as one again; the details panel is never cut off
+
+### In simple words
+
+**What was the problem?**
+
+In the previous change (next entry below) we made the details panel on the right "stick" to the screen with its own scrollbar. In practice that felt like **two separate windows**. The left side scrolled, but the right side often could not be scrolled. The panel was also cut off at the bottom of the screen, so parts such as "Why this is flagged" were not fully visible.
+
+**How we fixed it**
+
+- We removed the "sticky" behaviour and the separate scrollbar. The details panel is a normal part of the page again, shown at full length.
+- "Recent incidents" stays below "Disaster alerts" on the left. When you click a city in that list, the page **scrolls smoothly up** to the details panel, so you see the details straight away. If the panel is already in view, nothing moves.
+
+**How it works now**
+
+- **The whole page scrolls together, as one page.** There are no boxes that scroll separately.
+- **The details panel shows everything,** including "Why this is flagged" and all the evidence.
+- **The two columns are about the same height:**
+  - left: map, State activity, Disaster alerts, Recent incidents
+  - right: the full details panel
+
+  So neither side leaves a big empty gap.
+
+### Technical details
+
+- `frontend/src/styles/risk-additions.css`: removed the `.side-column` `position: sticky` / `max-height` / `overflow-y` rule. Added `scroll-margin-top: 12px`.
+- `frontend/src/features/live-map/LiveMapPage.jsx`: a `detailsRef` on `.side-column`. A row click in "Recent incidents" (`selectFromList`) selects the event and calls `scrollIntoView({ behavior: 'smooth' })`, but only when the panel's top is off-screen or below the middle of the screen. Map clicks don't scroll, because the map sits beside the panel.
+
+---
+
+## 2026-11-29 — "Recent incidents" moved below "Disaster alerts"
+
+> **Update:** the "sticky details panel" part of this change was removed in the entry above. The list's new position was kept.
+
+### In simple words
+
+**What was the problem?**
+
+The right column held two big boxes stacked on top of each other: the details panel ("Incident Intelligence") and the "Recent incidents" list. It was very long, while the left column ended after "Disaster alerts" and left a large empty space below it.
+
+**How we fixed it**
+
+- We moved "Recent incidents" to the left column, just below "Disaster alerts".
+- The details panel now **stays on screen** as you scroll down the page. Without this, clicking a city at the bottom of the left column would open its details at the top of the page, out of sight.
+
+**How it works now**
+
+- **Left column:** map → State activity → Disaster alerts → Recent incidents.
+- **Right column:** only the details panel. It follows you as you scroll, and if it is taller than the screen it scrolls on its own.
+- **On phones and narrow screens** (a single column), nothing sticks. The details panel comes after the lists, as before.
+
+### Technical details
+
+- `frontend/src/features/live-map/LiveMapPage.jsx`: `<EventList>` moved from `.side-column` to `.map-column`, after `<OfficialAlertsPanel>`.
+- `frontend/src/styles/risk-additions.css`: above 780 px, `.side-column` is `position: sticky; top: 12px` with `max-height: calc(100vh - 24px)` and its own `overflow-y: auto`. 780 px is the breakpoint where `global.css` switches to a single column.
+
+---
+
 ## 2026-11-29 — One row per place in "Recent incidents", and no more double-saved readings
 
-### Why
+### In simple words
 
-"Recent incidents" repeated the same city over and over. There were two causes.
+**What was the problem?**
 
-1. **Every 15-minute reading was its own row.** The 48 h window holds about 1,000 live readings for 58 cities, so "Weather observation — Aizawl" appeared 18 times. The map already merged these into one dot per place, but the list and the state tiles did not.
-2. **Some readings were really saved twice.** In the 08:45 and 09:00 UTC runs on 29 Nov, 97 Open-Meteo events were created instead of 58. Two ingestion runs went through the cities in lockstep (event ids alternate Itanagar, Itanagar, Gangtok, Gangtok…). Radar was attached twice to the same event, and so was a METAR. The duplicate check (`find_existing`) and the insert are separate steps, so when two processes ingest at the same moment, both pass the check. A second backend instance (another terminal, the debugger, or a CLI run) is enough to trigger it.
+The "Recent incidents" list showed the same city again and again, for example "Weather observation — Aizawl" 18 times. There were two reasons:
 
-### What changed
+1. LUVIA takes a new weather reading for every city every 15 minutes. The list showed *every* reading from the last 2 days, so each city appeared many times. The map already showed only one dot per city, but the list did not.
+2. For about 30 minutes on 29 Nov, two copies of the LUVIA server were running at once. Both saved the same reading, so some cities really were stored twice.
+
+**How we fixed it**
+
+1. The list now shows **one row per city**. For each city it picks the most important reading: the most serious one, or the newest if they are equally serious. The map and the "State activity" tiles use this same rule.
+2. The server now takes a "lock" before collecting data. If another copy is already collecting, the second copy waits its turn and skips that round, so nothing is saved twice.
+
+**How it works now**
+
+- Each city appears **once** in "Recent incidents", with a note such as "18 readings" showing how many readings it has.
+- Clicking a dot on the map and clicking that city in the list open **the same reading**.
+- "State activity" tiles count **cities**, not readings.
+- Even if the server is started twice by mistake, each reading is saved **only once**.
+
+### Technical details
+
+**Cause of the duplicates:** in the 08:45 and 09:00 UTC runs on 29 Nov, 97 Open-Meteo events were created instead of 58. Two ingestion runs went through the cities in lockstep (event ids alternate Itanagar, Itanagar, Gangtok, Gangtok…). Radar was attached twice to the same event, and so was a METAR. The duplicate check (`find_existing`) and the insert are separate steps, so two processes ingesting at the same moment both pass the check.
 
 - **Frontend: one entry per location.** `frontend/src/services/eventGrouping.js` (new) groups readings by location. It keeps the most important reading (severity, then verification status, then IMD alert), and the newest one when they tie. The map, the "Recent incidents" list and the "State activity" tiles all use this one rule, so a map dot and its list row always point at the same reading.
   - Each list row shows how many readings that place has in the loaded window, e.g. "· 18 readings".

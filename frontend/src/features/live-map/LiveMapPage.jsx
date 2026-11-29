@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Search, RefreshCw, X, SlidersHorizontal, CloudRain, CircleHelp, ExternalLink, DatabaseZap } from 'lucide-react';
 
 import StatCard from '../../components/StatCard';
@@ -95,6 +95,19 @@ export default function LiveMapPage({
   };
 
   const selectedLive = selected ? filtered.find((e) => e.id === selected.id) || null : null;
+
+  // The list sits below the details panel, so after picking a row, bring the
+  // panel's top into view (only when it is not already visible).
+  const detailsRef = useRef(null);
+  const selectFromList = (e) => {
+    setSelected(e);
+    const panel = detailsRef.current;
+    if (!panel) return;
+    const top = panel.getBoundingClientRect().top;
+    if (top < 0 || top > window.innerHeight * 0.5) {
+      panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
   // const dataLooksFlat = mode !== 'demo' && !loading && !error && totals.records > 0 && totals.verified === 0 && totals.priorityEvents === 0;
 
   return (
@@ -220,11 +233,11 @@ export default function LiveMapPage({
           <IndiaMap events={filtered} selected={selectedLive} onSelect={setSelected} stateFilter={stateFilter} onClearState={() => setStateFilter(null)} />
           <StateTreemap events={sorted} selectedState={stateFilter} onSelect={setStateFilter} />
           <OfficialAlertsPanel />
+          <EventList events={sorted} selected={selectedLive} onSelect={selectFromList} />
         </div>
 
-        <div className="side-column">
+        <div className="side-column" ref={detailsRef}>
           <EventDetails event={selectedLive} onClose={() => setSelected(null)} onVerify={onVerify} mode={mode} />
-          <EventList events={sorted} selected={selectedLive} onSelect={setSelected} />
         </div>
       </div>
 
