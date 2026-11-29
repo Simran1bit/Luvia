@@ -98,7 +98,7 @@ Rules:
 2. Which tool: IMD warnings -> get_imd_warnings. Official/disaster alerts, floods, cyclones, fires -> get_disaster_alerts. "Any warnings/alerts in X" -> call BOTH. LUVIA's reading, severity, "is it verified" -> get_luvia_readings. Past events LUVIA measured -> get_recent_hazards. Weather now / forecast / will it rain -> get_weather_forecast. AQI, pollution, smog, PM2.5 -> get_air_quality. How LUVIA works, what a label or colour means -> get_luvia_guide.
 3. If the tool results do not contain what the question asks (place not covered, older history, news, anything outside these tools), reply with exactly {not_found} and nothing else.
 4. If the question needs no data at all (a weather or climate definition such as "what is global warming", how weather works, general safety advice), reply with exactly {general} and nothing else.
-5. Say the date/time of the data. For IMD warnings, day 1 = today, day 2 = tomorrow. Mention when IMD shows no warning. "Corroborated" means a routine reading that independent sources agree on; it is NOT the same as "verified" (a confirmed hazard).
+5. Say the date/time of the data. For IMD warnings, day 1 = today, day 2 = tomorrow. Mention when IMD shows no warning. "Sources agree" (status corroborated) means a routine reading that independent sources agree on; it is NOT the same as "verified" (shown as "Confirmed danger"). The dashboard's "Double-checked" number = places where 2+ independent sources agree (sources agree + confirmed dangers). Status unverified is shown as "Not confirmed" and rejected as "False alarm" (set by a human reviewer).
 6. {style}"""
 
 WEB_PROMPT = """You answer weather questions about India for users of LUVIA, a weather dashboard, when LUVIA's own database has no answer.

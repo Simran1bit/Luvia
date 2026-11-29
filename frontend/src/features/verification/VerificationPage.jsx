@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react';
-import { ShieldCheck, AlertCircle, ExternalLink, ClipboardCheck, CloudLightning } from 'lucide-react';
+import { ShieldCheck, AlertCircle, ExternalLink, UserCheck, CloudLightning } from 'lucide-react';
 import {
-  SEVERITY, VERIFICATION, normalizeSeverity, normalizeVerification, severityRank
+  SEVERITY, VERIFICATION, normalizeSeverity, normalizeVerification, severityRank, sourceSummary, isReviewed
 } from '../../constants/severity';
 
 const PAGE_SIZE = 50;
 const TABS = [
   { key: 'review', label: 'Needs review' },
-  { key: 'verified', label: 'Verified' },
+  { key: 'verified', label: 'Confirmed dangers' },
+  { key: 'reviewed', label: 'Reviewed by a person' },
   { key: 'all', label: 'All records' }
 ];
 
@@ -15,27 +16,29 @@ export default function VerificationPage({ events, onSelect }) {
   const [tab, setTab] = useState('review');
   const [visible, setVisible] = useState(PAGE_SIZE);
 
-  const { review, verified } = useMemo(() => {
+  const { review, verified, reviewed } = useMemo(() => {
     const r = [];
     const v = [];
+    const h = [];
     for (const e of events) {
       const s = normalizeVerification(e.verification_status);
       if (s === 'needs_review' || s === 'pending') r.push(e);
       else if (s === 'verified') v.push(e);
+      if (isReviewed(e)) h.push(e);
     }
-    return { review: r, verified: v };
+    return { review: r, verified: v, reviewed: h };
   }, [events]);
 
   const rows = useMemo(() => {
-    const base = tab === 'review' ? review : tab === 'verified' ? verified : events;
+    const base = { review, verified, reviewed }[tab] ?? events;
     return [...base].sort(
       (a, b) =>
         severityRank(b.severity) - severityRank(a.severity) ||
         new Date(b.timestamp || 0) - new Date(a.timestamp || 0)
     );
-  }, [tab, review, verified, events]);
+  }, [tab, review, verified, reviewed, events]);
 
-  const counts = { review: review.length, verified: verified.length, all: events.length };
+  const counts = { review: review.length, verified: verified.length, reviewed: reviewed.length, all: events.length };
 
   return (
     <div className="page-stack">
@@ -43,7 +46,7 @@ export default function VerificationPage({ events, onSelect }) {
         <div>
           <span className="eyebrow">TRUST & EVIDENCE</span>
           <h1>Verification console</h1>
-          <p>Inspect source records and their current verification status. Highest severity first.</p>
+          <p>Every reading is cross-checked automatically against independent sources (airport station, weather model, IMD radar, IMD warnings). Open one to re-check it with fresh data or give a reviewer decision.</p>
         </div>
         <span className="data-tag">{events.some((e) => e.demo) ? 'DEMO DATA' : 'API DATA'}</span>
       </div>
@@ -55,11 +58,11 @@ export default function VerificationPage({ events, onSelect }) {
         </div>
         <div className="panel verify-metric">
           <span className="verify-metric-icon green"><ShieldCheck /></span>
-          <div><small>Marked verified</small><strong>{verified.length}</strong></div>
+          <div><small>Confirmed dangers</small><strong>{verified.length}</strong></div>
         </div>
         <div className="panel verify-metric">
-          <span className="verify-metric-icon blue"><ClipboardCheck /></span>
-          <div><small>Total records</small><strong>{events.length}</strong></div>
+          <span className="verify-metric-icon blue"><UserCheck /></span>
+          <div><small>Reviewed by a person</small><strong>{reviewed.length}</strong></div>
         </div>
       </div>
 
@@ -81,7 +84,7 @@ export default function VerificationPage({ events, onSelect }) {
         <div className="table-scroll">
           <table>
             <thead>
-              <tr><th>Incident</th><th>Severity</th><th>Location</th><th>Reported</th><th>Status</th><th>Evidence</th><th></th></tr>
+              <tr><th>Incident</th><th>Severity</th><th>Location</th><th>Reported</th><th>Status</th><th>Sources</th><th></th></tr>
             </thead>
             <tbody>
               {rows.slice(0, visible).map((e) => {
@@ -93,13 +96,12 @@ export default function VerificationPage({ events, onSelect }) {
                     <td><span className="sev-chip" style={{ background: SEVERITY[sev].soft, color: SEVERITY[sev].color }}>{SEVERITY[sev].label}</span></td>
                     <td>{e.city || '—'}, {e.state || '—'}</td>
                     <td>{e.timestamp ? new Date(e.timestamp).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : 'Unavailable'}</td>
-                    <td><span className={`table-status ${st === 'verified' || st === 'corroborated' ? st : 'review'}`}>{VERIFICATION[st]?.label || st}</span></td>
+                    <td><span className={`table-status ${['verified', 'corroborated', 'rejected', 'unverified'].includes(st) ? st : 'review'}`}>{VERIFICATION[st]?.label || st}{isReviewed(e) ? ' · reviewer' : ''}</span></td>
                     <td>
-                      {e.source_url
-                        ? <a href={e.source_url} target="_blank" rel="noreferrer" className="table-link">Source <ExternalLink size={12} /></a>
-                        : e.imd_alert
-                          ? <span className="imd-chip"><CloudLightning size={10} /> IMD {e.imd_alert.color}</span>
-                          : 'Not linked'}
+                      {sourceSummary(e).count > 0 && <span className="table-sources">{sourceSummary(e).names.join(' · ')}</span>}
+                      {e.imd_alert && <span className="imd-chip"><CloudLightning size={10} /> IMD {e.imd_alert.color}</span>}
+                      {e.source_url && <a href={e.source_url} target="_blank" rel="noreferrer" className="table-link">Source <ExternalLink size={12} /></a>}
+                      {!sourceSummary(e).count && !e.imd_alert && !e.source_url && 'Not linked'}
                     </td>
                     <td><button className="small-outline" onClick={() => onSelect(e)}>Inspect</button></td>
                   </tr>
@@ -120,8 +122,9 @@ export default function VerificationPage({ events, onSelect }) {
       <div className="notice-card">
         <AlertCircle size={18} />
         <p>
-          <strong>Verification requests are available from incident details in live mode.</strong> Select a record and use
-          “Run backend verification” to send the confirmed POST /verify?event_id=… request. Synthetic demo records cannot be verified.
+          <strong>How to verify a report:</strong> press <em>Inspect</em>, then in “How sure are we?” use{' '}
+          <em>Re-check now</em> (fetches fresh data from every source and compares them again) or give a{' '}
+          <em>Reviewer decision</em> (“It really happened” / “False alarm”). A reviewer decision is kept even when automatic checks run again.
         </p>
       </div>
     </div>

@@ -59,7 +59,8 @@ HAZARD_TITLES = {
     "thunderstorm": "Thunderstorm",
     "snow": "Snowfall",
 }
-STATUS_RANK = {"unverified": 0, "corroborated": 0, "needs_review": 1, "verified": 2}
+# "rejected" is only ever set by a human reviewer ("false alarm"); nothing automatic overrides it.
+STATUS_RANK = {"unverified": 0, "corroborated": 0, "needs_review": 1, "verified": 2, "rejected": 3}
 
 
 def _summary(source, fetched=0, failures=(), **counts):
@@ -138,8 +139,8 @@ def _ingest_observations(source, rows, failures, required, imd_index=None):
     return _summary(source, len(rows), failures, saved=saved, skipped=skipped, invalid=invalid)
 
 
-def ingest_open_meteo():
-    rows, failures = fetch_india_weather()
+def ingest_open_meteo(locations=None):
+    rows, failures = fetch_india_weather(locations)
     return _ingest_observations(
         "OPEN_METEO", rows, failures, required=("temperature", "humidity", "rainfall")
     )
@@ -203,9 +204,9 @@ def _merge_into_event(connection, event_id: int, metar_event: dict) -> None:
         )
 
 
-def ingest_metar():
+def ingest_metar(locations=None):
     """Attach METARs to the matching Open-Meteo event, or store them on their own."""
-    rows, failures = fetch_metar_observations()
+    rows, failures = fetch_metar_observations(locations)
     imd_index = _load_imd_index()
     attached = standalone = skipped = invalid = 0
     failures = list(failures)
@@ -222,7 +223,7 @@ def ingest_metar():
             location = event["location"]
             with engine.begin() as connection:
                 if find_existing(connection, "METAR", event["timestamp"],
-                                 location["latitude"], location["longitude"]):
+                                 location["latitude"], location["longitude"], city=location["name"]):
                     skipped += 1
                     continue
 
@@ -244,17 +245,24 @@ def ingest_metar():
     )
 
 
-def ingest_radar():
+def ingest_radar(locations=None):
     """Read rain from IMD radar images and attach it to each city's current event.
 
     Only stations whose image layout and timestamp can be read automatically
     are used (see radar_stations.py); stale or unreadable images are skipped.
     The images are not stored - only the numbers, as an ``IMD_RADAR`` source.
     """
-    images, failures = fetch_radar_images()
+    locations = locations or INDIAN_LOCATIONS
+    codes = None
+    if locations is not INDIAN_LOCATIONS:  # only the radars these places need
+        codes = sorted({n[0]["code"] for loc in locations
+                        if (n := nearest_radar(loc["latitude"], loc["longitude"], auto_only=True))})
+        if not codes:
+            return _summary("IMD_RADAR", 0, [], attached=0, already_attached=0, no_matching_event=0, out_of_range=0)
+    images, failures = fetch_radar_images(codes)
     attached = already = no_event = out_of_range = 0
 
-    for location in INDIAN_LOCATIONS:
+    for location in locations:
         lat, lon = location["latitude"], location["longitude"]
         near = nearest_radar(lat, lon, auto_only=True)
         radar = images.get(near[0]["code"]) if near else None
@@ -323,6 +331,52 @@ def ingest_air_quality():
     rows, failures = fetch_air_quality()
     result = save_air_quality(rows) if rows else {"saved": 0}
     return _summary("AIR_QUALITY", len(rows), failures, **result)
+
+
+def recheck_city(city: str) -> dict:
+    """Fetch fresh data for ONE city from every source and cross-check it again.
+
+    Used by the "Re-check now" button: Open-Meteo, the city's airport (METAR) and
+    the nearest IMD radar are asked again right now, the answers are stored like
+    any scheduled run, and the city's best-checked reading of the last hour (most
+    sources, then newest) is re-assessed.
+    Returns ``{"event_id", "steps"}``; event_id is None if nothing could be fetched.
+    """
+    location = find_location(city)
+    if location is None:
+        raise ValueError(f"{city} is not one of LUVIA's cities")
+    steps = []
+    for name, step in (("OPEN_METEO", ingest_open_meteo), ("METAR", ingest_metar), ("IMD_RADAR", ingest_radar)):
+        if name == "METAR" and not location.get("metar_icao"):
+            steps.append(_summary(name, status="no airport near this city"))
+            continue
+        try:
+            steps.append(step([location]))
+        except Exception as exc:  # one source failing must not stop the others
+            steps.append(_summary(name, failures=[{"location": city, "error": str(exc)}]))
+
+    with engine.begin() as connection:
+        # The best-checked reading of the last hour: airports report only every 30 min,
+        # so the very newest 15-minute reading often has no airport report yet.
+        event_id = connection.execute(
+            text("""
+                WITH city_events AS (
+                    SELECT e.event_id, e.event_timestamp,
+                           (SELECT COUNT(DISTINCT s.source_name) FROM sources s WHERE s.event_id = e.event_id) AS n
+                    FROM events e
+                    WHERE LOWER(e.city) = LOWER(:city)
+                      AND EXISTS (SELECT 1 FROM sources s WHERE s.event_id = e.event_id AND s.source_name = 'OPEN_METEO')
+                      AND e.event_timestamp > NOW() - INTERVAL '2 days'
+                )
+                SELECT event_id FROM city_events
+                WHERE event_timestamp >= (SELECT MAX(event_timestamp) FROM city_events) - INTERVAL '60 minutes'
+                ORDER BY n DESC, event_timestamp DESC, event_id DESC LIMIT 1
+            """),
+            {"city": location["location_name"]},
+        ).scalar_one_or_none()
+        if event_id is not None:
+            reassess_event(connection, event_id)
+    return {"event_id": event_id, "steps": steps}
 
 
 def ingest_observations():

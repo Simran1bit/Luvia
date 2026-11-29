@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { MapPin, Clock3, ChevronRight, ShieldCheck, ShieldAlert, CloudLightning } from 'lucide-react';
-import { SEVERITY, VERIFICATION, normalizeSeverity, normalizeVerification } from '../constants/severity';
+import { SEVERITY, VERIFICATION, normalizeSeverity, normalizeVerification, sourceSummary } from '../constants/severity';
 
 export function timeAgo(value) {
   if (!value) return 'Time unavailable';
@@ -30,6 +30,7 @@ export default function EventList({ events, selected, onSelect }) {
         {visible.map((e) => {
           const sev = normalizeSeverity(e.severity);
           const status = normalizeVerification(e.verification_status);
+          const src = sourceSummary(e);
           return (
             <button
               key={e.id}
@@ -49,6 +50,11 @@ export default function EventList({ events, selected, onSelect }) {
                     {status === 'verified' || status === 'corroborated' ? <ShieldCheck size={11} /> : status === 'needs_review' || status === 'pending' ? <ShieldAlert size={11} /> : null}
                     {VERIFICATION[status]?.label || status}
                   </span>
+                  {src.count > 0 && (
+                    <span className="source-count" title={`Independent sources: ${src.names.join(', ')}`}>
+                      <b>·</b> {src.count} source{src.count > 1 ? 's' : ''}
+                    </span>
+                  )}
                   {e.imd_alert && <span className="imd-chip"><CloudLightning size={10} /> IMD {e.imd_alert.color}</span>}
                   {e.reading_count > 1 && (
                     <span className="reading-count" title="Readings stored for this place in the loaded window; the most important one is shown">

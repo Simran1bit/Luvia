@@ -244,7 +244,7 @@ function Agreement({ described }) {
       </table>
       <small>
         An airport station, a weather model and a radar measure independently, so agreement raises confidence.
-        Two or more agreeing checks mark a routine reading as “Corroborated”.
+        Two or more agreeing checks mark a routine reading as “Sources agree”.
       </small>
     </div>
   );

@@ -21,7 +21,7 @@ const pretty = (s) => String(s).replaceAll('_', ' ');
 const eventKey = (e, index) => e.incident_id ?? e.event_id ?? e.id ?? `${e.city}-${e.timestamp}-${index}`;
 
 export default function LiveMapPage({
-  events, selected, setSelected, refreshing, loading, error, lastUpdated, onRefresh, mode, onVerify, imd, air
+  events, selected, setSelected, refreshing, loading, error, lastUpdated, onRefresh, mode, onVerify, onReview, imd, air
 }) {
   const [search, setSearch] = useState('');
   const [type, setType] = useState(ALL_TYPES);
@@ -77,7 +77,16 @@ export default function LiveMapPage({
     const seen = new Map();
     events.forEach((e, i) => seen.set(eventKey(e, i), e));
     const all = [...seen.values()];
+    // Per place (its most important reading), the same way the map legend counts.
+    const tops = groupByLocation(all).map((g) => g.top);
+    const placesWith = (test) => tops.filter((e) => test(e.verification_status)).length;
     return {
+      reviewPlaces: placesWith(needsReview),
+      verifiedPlaces: placesWith(isVerified),
+      // The confirmed dangers themselves, e.g. "Amritsar · fog".
+      dangers: tops.filter((e) => isVerified(e.verification_status))
+        .map((e) => `${e.city} · ${pretty(e.event_type === 'weather_observation' ? 'weather' : e.event_type).replace('cold wave', 'cold')}`),
+      corroboratedPlaces: placesWith(isCorroborated),
       // Every live record is a measurement; hazardous ones carry a hazard event_type.
       observations: all.length,
       records: all.length,
@@ -90,11 +99,14 @@ export default function LiveMapPage({
     };
   }, [events]);
 
-  const imdOk = !imd?.error && !imd?.loading && (imd?.warnings?.length ?? 0) > 0;
+  // Use the IMD warnings we already have, also while the next refresh is downloading.
+  // (Requiring !loading made "High priority" flip between 16 IMD districts and 47
+  // LUVIA readings on every automatic refresh.)
+  const imdOk = (imd?.warnings?.length ?? 0) > 0;
   const imdSummary = imd?.summary ?? { red: 0, orange: 0, yellow: 0, priority: 0 };
   const highValue = imdOk ? imdSummary.priority : totals.priorityEvents;
   const highSub = imdOk
-    ? `${imdSummary.red} red · ${imdSummary.orange} orange IMD districts today${totals.priorityEvents ? ` · ${totals.priorityEvents} reports flagged` : ''}`
+    ? `Districts in India with an IMD orange or red warning today (${imdSummary.red} red · ${imdSummary.orange} orange). Separately, ${totals.priorityEvents} LUVIA readings were high in ${LIVE_WINDOW_HOURS} h`
     : 'High / critical severity reports';
 
   const hasFilter = search || type !== ALL_TYPES || status !== ALL_STATUSES || severity !== 'all' || range !== 'all' || stateFilter;
@@ -167,8 +179,17 @@ export default function LiveMapPage({
             : `From ${totals.places} places · every place reports every 15 min, so each one is counted many times`}
         />
         <StatCard label="High priority" value={highValue} tone="red" sub={highSub} />
-        <StatCard label="Needs review" value={totals.review} tone="amber" sub="High-severity or awaiting assessment" />
-        <StatCard label="Verified" value={totals.verified} tone="green" sub={`Hazards confirmed by IMD or radar · ${totals.corroborated} readings corroborated by independent sources`} />
+        <StatCard label="Needs review" value={totals.reviewPlaces} tone="amber"
+          sub={`Places with something serious not yet confirmed, or sources that disagree · ${totals.review} readings in ${LIVE_WINDOW_HOURS} h`} />
+        {/* Trust at a glance: places whose reading is backed by 2+ independent sources
+            (normal weather where sources agree + dangers confirmed by 2 sources). */}
+        <StatCard label="Double-checked" tone="blue"
+          value={<>{totals.verifiedPlaces + totals.corroboratedPlaces}<small className="stat-of"> of {totals.places}</small></>}
+          sub={`Places where 2 or more independent sources agree (${totals.corroboratedPlaces} normal weather + ${totals.verifiedPlaces} confirmed danger${totals.verifiedPlaces === 1 ? '' : 's'})`} />
+        <StatCard label="Confirmed dangers" tone="green" value={totals.verifiedPlaces}
+          sub={totals.dangers.length
+            ? <>{totals.dangers.join(', ')}<br />Each confirmed by 2 independent sources or a reviewer</>
+            : 'No danger confirmed right now. This grows only when real bad weather is confirmed by 2 sources.'} />
       </div>
 
       {/* Search and filters sit right above the map and list they control. */}
@@ -189,7 +210,7 @@ export default function LiveMapPage({
 
         <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Verification status">
           <option value={ALL_STATUSES}>{ALL_STATUSES}</option>
-          {STATUS_OPTIONS.map((x) => <option key={x} value={x}>{pretty(x)}</option>)}
+          {STATUS_OPTIONS.map((x) => <option key={x} value={x}>{VERIFICATION[x]?.label || pretty(x)}</option>)}
         </select>
 
         <select value={severity} onChange={(e) => setSeverity(e.target.value)} aria-label="Severity">
@@ -220,7 +241,7 @@ export default function LiveMapPage({
           <p>Jump straight to what needs attention. Unknown values are preserved rather than assigned an assumed severity.</p>
           <button onClick={() => { setSeverity('high'); setStatus(ALL_STATUSES); }}>High severity</button>
           <button onClick={() => { setSeverity('all'); setStatus('needs_review'); }}>Needs review</button>
-          <button onClick={() => { setSeverity('all'); setStatus('verified'); }}>Verified only</button>
+          <button onClick={() => { setSeverity('all'); setStatus('verified'); }}>Confirmed dangers</button>
         </div>
       )}
 
@@ -267,7 +288,7 @@ export default function LiveMapPage({
             prompt. Once an incident is picked, its details take the right column and
             the list moves to the bottom of the left column, so both stay balanced. */}
         <div className={`side-column ${selectedLive ? '' : 'side-column--browse'}`} ref={detailsRef}>
-          <EventDetails event={selectedLive} onClose={() => setSelected(null)} onVerify={onVerify} mode={mode} airCities={air?.cities} />
+          <EventDetails event={selectedLive} onClose={() => setSelected(null)} onVerify={onVerify} onReview={onReview} mode={mode} airCities={air?.cities} />
           {!selectedLive && <EventList events={sorted} selected={null} onSelect={selectFromList} />}
         </div>
       </div>

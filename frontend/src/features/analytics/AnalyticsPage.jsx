@@ -31,10 +31,10 @@ const SEV = [
   { key: 'high', label: 'High / critical', color: '#ef4444' }
 ];
 const TRUST = [
-  { key: 'verified', label: 'Verified', color: '#14966e' },
-  { key: 'corroborated', label: 'Corroborated', color: '#2f83d6' },
+  { key: 'verified', label: 'Confirmed danger', color: '#14966e' },
+  { key: 'corroborated', label: 'Sources agree', color: '#2f83d6' },
   { key: 'needs_review', label: 'Needs review', color: '#e99a1a' },
-  { key: 'unverified', label: 'Unverified', color: '#a3b0bf' }
+  { key: 'unverified', label: 'Not confirmed', color: '#a3b0bf' }
 ];
 const IMD_LEVELS = [
   { key: 2, name: 'yellow', label: 'Yellow · watch', color: '#d9b300' },
@@ -447,9 +447,9 @@ export default function AnalyticsPage({ events, imd, air }) {
             ? `${confirmedNow} of ${places.length} places are confirmed by an airport station, the weather model and/or radar agreeing.${trustNow[2].value ? ` ${plural(trustNow[2].value, 'place')} need${trustNow[2].value === 1 ? 's' : ''} a human check.` : ''}`
             : null}
           points={[
-            'Verified: a real hazard confirmed by two independent sources (e.g. an IMD warning plus a matching measurement).',
-            'Corroborated: a normal reading that independent sources agree on.',
-            'Needs review: something serious that is not confirmed, or sources that disagree. Unverified is not bad; it just has no second source yet.',
+            'Confirmed danger: a real hazard confirmed by two independent sources (e.g. an IMD warning plus a matching measurement), or by a reviewer. Only used for dangers, so it is small on calm days.',
+            'Sources agree: a normal reading that 2 or more independent sources (airport, model, radar) agree on.',
+            'Needs review: something serious that is not confirmed, or sources that disagree. Not confirmed is not bad; it just has no second source to compare with yet.',
             'Airports report every 30 minutes, so each place is judged by its best-checked reading in the last hour.'
           ]}
           table={{ columns: ['Trust label', 'Places'], rows: trustNow.map((t) => [t.label, t.value]) }}>

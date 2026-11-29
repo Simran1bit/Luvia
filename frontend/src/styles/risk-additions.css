@@ -250,3 +250,47 @@ body { font-size: 17px; }
 .city-search-sev.medium { background: #fff4dc; color: #9c6813; }
 .city-search-sev.high, .city-search-sev.critical { background: #fde8e8; color: #b42318; }
 li.city-search-none { cursor: default; color: #7a8ca0; font-size: 14px; }
+
+/* ---- "How sure are we?" verification box --------------------------------- */
+.vbox { display: flex; flex-direction: column; gap: 9px; margin: 12px 0; padding: 12px; border: 1px solid #dce7f1; border-radius: 12px; background: #fff; }
+.vbox .evidence-heading h3 { margin: 0; }
+.vbox-status { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: #f1f5f9; color: #475569; }
+.vbox-status > svg { flex: none; margin-top: 2px; }
+.vbox-status strong { display: block; font-size: 17px; }
+.vbox-status p { margin: 2px 0 0; font-size: 14px; line-height: 1.45; color: #4b6178; }
+.vbox-status.verified { background: #e6f6ef; color: #0f7a59; }
+.vbox-status.corroborated { background: #e8f3ff; color: #1e65a8; }
+.vbox-status.needs_review, .vbox-status.pending { background: #fff4dc; color: #9c6813; }
+.vbox-status.rejected { background: #f1f5f9; color: #64748b; }
+.vbox-sources { margin: 0; font-size: 15px; color: #35516f; }
+.vbox-review-note { margin: 0; padding: 7px 10px; border-left: 3px solid #94a3b8; background: #f7f9fc; font-size: 14px; color: #35516f; }
+.vbox .full-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.vbox-result { display: flex; flex-direction: column; gap: 5px; padding: 10px 12px; border-radius: 10px; font-size: 14px; line-height: 1.45; }
+.vbox-result.ok { background: #eaf7f1; color: #1d5b45; }
+.vbox-result.warn { background: #fff4dc; color: #7a520f; }
+.vbox-result strong { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; }
+.vbox-result ul { margin: 2px 0 0; padding-left: 18px; }
+.vbox-result li.warn { color: #b42318; }
+.vbox-review { display: flex; flex-direction: column; gap: 7px; padding-top: 10px; border-top: 1px dashed #dce7f1; }
+.vbox-review > strong { font-size: 15px; color: #1f3b57; }
+.vbox-review > p { margin: 0; font-size: 14px; color: #6d8199; }
+.vbox-review input { height: 38px; padding: 0 10px; border: 1px solid #dce7f1; border-radius: 9px; font-size: 15px; color: var(--ink); }
+.vbox-review-buttons { display: flex; gap: 8px; }
+.vbox-review-buttons button, .vbox-review .secondary-button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 38px; border-radius: 9px; font-size: 15px; font-weight: 700; border: 1px solid; background: #fff; }
+.vbox-review .review-yes { border-color: #9fd8c1; color: #0f7a59; }
+.vbox-review .review-yes:hover { background: #e6f6ef; }
+.vbox-review .review-no { border-color: #e6c2c2; color: #b42318; }
+.vbox-review .review-no:hover { background: #fdeeee; }
+.vbox-review .secondary-button { border-color: #cbd5e1; color: #475569; flex: none; padding: 0 14px; align-self: flex-start; }
+.vbox button:disabled { opacity: .6; cursor: progress; }
+.source-count { color: #6d8199; }
+.vstatus.rejected { color: #94a3b8; }
+.table-sources { display: block; font-size: 14px; color: #35516f; white-space: nowrap; }
+.table-status.rejected { background: #f1f5f9; color: #64748b; }
+.table-status.unverified { background: #f1f5f9; color: #475569; }
+.stat-of { font-size: 17px; font-weight: 600; color: #7a8ca0; margin-left: 4px; }
+
+/* Live map: five stat cards (readings, high priority, needs review, double-checked, confirmed dangers). */
+.stats-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1250px) { .stats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 780px) { .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

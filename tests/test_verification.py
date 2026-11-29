@@ -1,285 +1,198 @@
+"""Offline tests for the verification actions: "Re-check now" and the human reviewer decision."""
 
-"""Basic tests for LUVIA's verification scoring rules."""
-
-def test_temporal_score_for_matching_timestamps():
-    # Identical timestamps have zero hours of difference.
-    hours_apart = 0
-    score = 1 / (1 + hours_apart)
-
-    assert score == 1.0
-
-
-def test_temporal_score_for_one_hour_difference():
-    # One hour of difference gives a score of 0.5.
-    hours_apart = 1
-    score = 1 / (1 + hours_apart)
-
-    assert score == 0.5
-
-
-def test_spatial_score_at_event_location():
-    # A source at the event location has zero distance.
-    distance_m = 0
-    score = max(0.0, 1 - distance_m / 100_000)
-
-    assert score == 1.0
-
-
-def test_spatial_score_beyond_100_km():
-    # The current spatial scoring rule bottoms out at zero.
-    distance_m = 150_000
-    score = max(0.0, 1 - distance_m / 100_000)
-
-    assert score == 0.0
-
-
+import json
 from contextlib import contextmanager
+from datetime import datetime, timezone
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import backend.app.api.verification as verification_api
+from backend.app.ai.corroboration import apply_rules
+from backend.app.ingestion.adapters.metar_adapter import parse_metar
+from backend.app.ingestion.locations import find_location
+
+WHEN = datetime(2026, 11, 29, 15, 0, tzinfo=timezone.utc)
 
 
 class FakeResult:
-    """Simulate a database query result."""
+    def __init__(self, row=None, scalar=None):
+        self.row, self.scalar = row, scalar
 
     def mappings(self):
         return self
 
     def first(self):
-        return None
+        return self.row
+
+    def scalar_one_or_none(self):
+        return self.scalar
 
 
-class FakeConnection:
-    """Simulate a database connection for a missing event."""
+class FakeDb:
+    """Just enough of the database for the verification routes (no Neon)."""
 
-    def execute(self, query, parameters=None):
+    def __init__(self, events):
+        self.events = events          # event_id -> row
+        self.verification = {}        # event_id -> evidence_summary
+
+    def execute(self, query, params=None):
+        sql, params = str(query), params or {}
+        if "FROM events WHERE event_id" in sql:
+            row = self.events.get(params["id"])
+            return FakeResult(dict(row) if row else None)
+        if "SELECT evidence_summary FROM verification" in sql:
+            return FakeResult(scalar=self.verification.get(params["id"]))
+        if "INSERT INTO verification" in sql:
+            self.verification[params["event_id"]] = json.loads(params["summary"])
+        if "DELETE FROM verification" in sql:
+            self.verification.pop(params["id"], None)
         return FakeResult()
 
-
-class FakeEngine:
-    """Provide a mock transaction without connecting to Neon."""
-
     @contextmanager
     def begin(self):
-        yield FakeConnection()
+        yield self
+
+    connect = begin
 
 
-def test_verification_returns_404_for_missing_event(monkeypatch):
-    # Replace the real database engine with our mock.
-    monkeypatch.setattr(
-        verification_api, "engine", FakeEngine()
-    )
+def event(event_id, status="unverified", reasons=None, city="Patna"):
+    return {"event_id": event_id, "city": city, "event_type": "weather_observation", "title": "x",
+            "severity": "medium", "verification_status": status, "credibility_score": 0.6,
+            "risk_reasons": reasons or [], "event_timestamp": WHEN}
 
-    # Build a small test app containing only the verification route.
+
+def client_for(db, monkeypatch, recheck=None):
+    monkeypatch.setattr(verification_api, "engine", db)
+
+    def update_assessment(connection, event_id, severity, status, confidence, reasons):
+        db.events[event_id].update(verification_status=status, credibility_score=confidence, risk_reasons=reasons)
+
+    def reassess_event(connection, event_id):
+        status = db.events[event_id]["verification_status"]
+        return {"status": status, "confidence": 0.7, "reasons": [], "roles": ["model", "station"],
+                "checks": [{"check": "temperature", "agree": True}], "agree": [1], "disagree": []}
+
+    monkeypatch.setattr(verification_api, "update_assessment", update_assessment)
+    monkeypatch.setattr(verification_api, "reassess_event", reassess_event)
+    monkeypatch.setattr(verification_api, "load_sources",
+                        lambda c, i: [{"source_name": "METAR"}, {"source_name": "OPEN_METEO"}])
+    if recheck:
+        monkeypatch.setattr(verification_api, "recheck_city", recheck)
     app = FastAPI()
     app.include_router(verification_api.router)
-    client = TestClient(app)
+    return TestClient(app)
 
-    response = client.post("/verify?event_id=999999")
 
+# ---------------------------------------------------------------- re-check now
+def test_recheck_returns_404_for_missing_event(monkeypatch):
+    client = client_for(FakeDb({}), monkeypatch)
+    response = client.post("/verify?event_id=999")
     assert response.status_code == 404
-    assert response.json()["detail"] == "Event not found"
 
 
-from datetime import datetime, timezone
+def test_recheck_fetches_fresh_data_and_reports_the_new_reading(monkeypatch):
+    db = FakeDb({6: event(6), 7: event(7, status="corroborated")})
+    asked = []
+
+    def recheck(city):
+        asked.append(city)
+        return {"event_id": 7, "steps": [{"source": "OPEN_METEO", "saved": 1, "failures": []}]}
+
+    body = client_for(db, monkeypatch, recheck).post("/verify?event_id=6").json()
+    assert asked == ["Patna"]
+    assert body["event_id"] == 7 and body["previous_event_id"] == 6 and body["fresh"] is True
+    assert body["status"] == "corroborated"
+    assert [s["label"] for s in body["sources"]] == ["Airport station", "Weather model"]
+    assert body["agree"] == 1 and body["disagree"] == 0
+    assert db.verification[7]["kind"] == "recheck"
 
 
-class SuccessfulFakeResult:
-    """Return a simulated database row."""
+# ---------------------------------------------------------------- reviewer decision
+def test_reviewer_confirm_makes_it_verified_and_keeps_the_automatic_status(monkeypatch):
+    db = FakeDb({6: event(6, status="needs_review")})
+    client = client_for(db, monkeypatch)
 
-    def __init__(self, row=None):
-        self.row = row
-
-    def mappings(self):
-        return self
-
-    def first(self):
-        return self.row
-
-    def all(self):
-        return self.row or []
-
-    def one(self):
-        return self.row
-
-    def __iter__(self):
-        return iter(self.row or [])
-
-    def scalar_one(self):
-        return 0.0
+    body = client.post("/verify/review", json={"event_id": 6, "decision": "confirm", "note": "local news"}).json()
+    assert body["status"] == "verified"
+    assert db.events[6]["risk_reasons"][-1] == "Reviewer: confirmed this really happened — local news"
+    assert db.verification[6]["automatic_status"] == "needs_review"
 
 
-class SuccessfulFakeConnection:
-    """Simulate event, source, and database-write queries."""
+def test_reviewer_false_alarm_then_undo_restores_the_automatic_status(monkeypatch):
+    db = FakeDb({6: event(6, status="needs_review")})
+    client = client_for(db, monkeypatch)
 
-    def __init__(self):
-        self.write_queries = []
+    assert client.post("/verify/review", json={"event_id": 6, "decision": "false_alarm"}).json()["status"] == "rejected"
+    # Changing your mind keeps the ORIGINAL automatic status, not the first decision.
+    client.post("/verify/review", json={"event_id": 6, "decision": "confirm"})
+    assert db.verification[6]["automatic_status"] == "needs_review"
 
-    def execute(self, query, parameters=None):
-        sql = str(query)
-        params = parameters or {}
-
-        # Simulate an existing event at Gurugram.
-        if "FROM events e" in sql and "LEFT JOIN LATERAL" in sql:
-            return SuccessfulFakeResult({
-                "event_id": 6,
-                "event_timestamp": datetime(
-                    2026, 9, 3, 3, 0, tzinfo=timezone.utc
-                ),
-                "event_latitude": 28.461295,
-                "event_longitude": 77.025866,
-            })
-
-        # The event's current assessment, read by reassess_event().
-        if "SELECT event_type, severity" in sql:
-            return SuccessfulFakeResult({
-                "event_type": "weather_observation",
-                "severity": "low",
-                "verification_status": "unverified",
-                "credibility_score": None,
-                "risk_reasons": [],
-            })
-
-        # Simulate one mock source with matching evidence.
-        if "FROM sources" in sql:
-            return SuccessfulFakeResult([{
-                "source_type": "mock",
-                "source_timestamp": datetime(
-                    2026, 9, 3, 3, 0, tzinfo=timezone.utc
-                ),
-                "latitude": 28.461295,
-                "longitude": 77.025866,
-                "credibility_score": None,
-            }])
-
-        # Capture writes so we can assert they were attempted.
-        self.write_queries.append((sql, params))
-        return SuccessfulFakeResult()
+    body = client.post("/verify/review", json={"event_id": 6, "decision": "clear"}).json()
+    assert body["status"] == "needs_review"
+    assert not any(r.startswith("Reviewer: ") for r in db.events[6]["risk_reasons"])
+    assert 6 not in db.verification
 
 
-class SuccessfulFakeEngine:
-    def __init__(self):
-        self.connection = SuccessfulFakeConnection()
-
-    @contextmanager
-    def begin(self):
-        yield self.connection
+def test_reviewer_rejects_unknown_decisions(monkeypatch):
+    client = client_for(FakeDb({6: event(6)}), monkeypatch)
+    assert client.post("/verify/review", json={"event_id": 6, "decision": "maybe"}).status_code == 422
 
 
-def test_verification_saves_existing_event(monkeypatch):
-    # Inject a fake database to avoid changing Neon.
-    fake_engine = SuccessfulFakeEngine()
-    monkeypatch.setattr(
-        verification_api, "engine", fake_engine
-    )
-
-    app = FastAPI()
-    app.include_router(verification_api.router)
-    client = TestClient(app)
-
-    response = client.post("/verify?event_id=6")
-
-    assert response.status_code == 200
-
-    body = response.json()
-    assert body["event_id"] == 6
-    # A mock source cannot be cross-checked, so the event keeps its own status;
-    # the confidence falls back to the time/place consistency score.
-    assert body["status"] == "unverified"
-    assert body["confidence"] == 0.5
-    assert body["checks"] == []
-
-    
-    # Check that both database writes were attempted.
-    queries = fake_engine.connection.write_queries
-
-    verification_writes = [
-        (sql, params)
-        for sql, params in queries
-        if "INSERT INTO verification" in sql
-    ]
-
-    event_updates = [
-        (sql, params)
-        for sql, params in queries
-        if "UPDATE events" in sql
-    ]
-
-    assert len(verification_writes) == 1
-    assert len(event_updates) == 1
+def test_automatic_checks_never_override_a_reviewer():
+    disagree = {"roles": ["model", "station"], "labels": [], "checks": [], "agree": [],
+                "disagree": [{"check": "rain", "a": "A", "b": "B", "a_value": "wet", "b_value": "dry", "unit": ""}],
+                "radar_heavy_rain": False}
+    assert apply_rules("rejected", "high", "weather_observation", 0.0, disagree)[0] == "rejected"
+    assert apply_rules("verified", "high", "weather_observation", 1.0, disagree)[0] == "verified"
 
 
-def test_event_without_sources_stays_unverified(monkeypatch):
-    # Create a fake database that returns an existing event.
-    fake_engine = SuccessfulFakeEngine()
-    monkeypatch.setattr(
-        verification_api, "engine", fake_engine
-    )
-
-    # Override the fake connection to return no sources.
-    original_execute = fake_engine.connection.execute
-
-    def execute_without_sources(query, parameters=None):
-        sql = str(query)
-
-        if "FROM sources" in sql:
-            return SuccessfulFakeResult([])
-
-        return original_execute(query, parameters)
-
-    monkeypatch.setattr(
-        fake_engine.connection,
-        "execute",
-        execute_without_sources,
-    )
-
-    app = FastAPI()
-    app.include_router(verification_api.router)
-    client = TestClient(app)
-
-    response = client.post("/verify?event_id=6")
-
-    assert response.status_code == 200
-
-    body = response.json()
-    assert body["status"] == "unverified"
-    assert body["confidence"] == 0.0
-    assert body["evidence"]["source_score"] == 0.0
-    assert body["evidence"]["corroboration_score"] == 0.0
+# ---------------------------------------------------------------- nearby airports
+def test_city_uses_a_nearby_airport_and_records_the_distance():
+    gurugram = find_location("Gurugram")
+    assert gurugram["metar_icao"] == "VIDP"   # Delhi airport, 14 km away
+    report = {"icaoId": "VIDP", "obsTime": int(WHEN.timestamp()), "temp": 18, "dewp": 10,
+              "lat": 28.5665, "lon": 77.1031, "rawOb": "METAR VIDP 291500Z 00000KT 3000 HZ NSC 18/10 Q1018"}
+    row = parse_metar(report, gurugram)
+    assert row["location_name"] == "Gurugram"
+    assert 12 <= row["raw"]["distance_km"] <= 16
 
 
-def calculate_corroboration_score(source_types):
-    """Score distinct eligible source types, excluding mock data."""
-    distinct_types = {
-        source_type
-        for source_type in source_types
-        if source_type and source_type.lower() != "mock"
-    }
-
-    return min(len(distinct_types) / 3, 1.0)
+def test_placeholder_station_position_falls_back_to_the_city():
+    itanagar = find_location("Itanagar")
+    report = {"icaoId": "VEHO", "obsTime": int(WHEN.timestamp()), "temp": 20, "dewp": 12,
+              "lat": -99.99, "lon": -99.99, "rawOb": "METAR VEHO 291500Z 00000KT 9999 NSC 20/12 Q1015"}
+    row = parse_metar(report, itanagar)
+    assert (row["latitude"], row["longitude"]) == (itanagar["latitude"], itanagar["longitude"])
+    assert row["raw"]["distance_km"] == 0
 
 
-def test_repeated_mock_sources_do_not_increase_corroboration():
-    score = calculate_corroboration_score(
-        ["mock", "mock", "mock"]
-    )
-
-    assert score == 0.0
+# ---------------------------------------------------------------- two independent measurements
+def _src(name, readings, raw):
+    return {"source_name": name, "raw_content": json.dumps({"readings": readings, "raw": raw})}
 
 
-def test_distinct_source_types_increase_corroboration():
-    score = calculate_corroboration_score(
-        ["weather_api", "official_alert", "news_report"]
-    )
-
-    assert score == 1.0
+LEH_SOURCES = [
+    _src("OPEN_METEO", {"temp_c": -0.2}, {"current": {"temperature_2m": -0.2, "relative_humidity_2m": 19, "wind_speed_10m": 3}, "rain_1h_mm": 0.0}),
+    _src("METAR", {"temp_c": 0.0}, {"icao": "VILH", "dewpoint_c": -9, "wind_kmh": 4, "wx": ""}),
+]
 
 
-def test_repeated_source_types_count_only_once():
-    score = calculate_corroboration_score(
-        ["weather_api", "weather_api", "official_alert"]
-    )
+def test_hazard_measured_by_model_and_airport_is_verified():
+    from backend.app.ai.corroboration import corroborate
+    result = corroborate(LEH_SOURCES)
+    assert result["confirmed_hazards"] == ["cold"]
+    status, confidence, reasons = apply_rules("needs_review", "high", "cold_wave", None, result)
+    assert status == "verified" and confidence == 0.85
+    assert any("each measured cold-wave temperatures" in r for r in reasons)
 
-    assert abs(score - (2 / 3)) < 0.000001
+
+def test_one_source_alone_does_not_verify_a_hazard():
+    from backend.app.ai.corroboration import corroborate
+    result = corroborate(LEH_SOURCES[:1])
+    assert apply_rules("needs_review", "high", "cold_wave", None, result)[0] == "needs_review"
+
+
+def test_reviewer_false_alarm_beats_two_measurements():
+    from backend.app.ai.corroboration import corroborate
+    assert apply_rules("rejected", "high", "cold_wave", 0.0, corroborate(LEH_SOURCES))[0] == "rejected"

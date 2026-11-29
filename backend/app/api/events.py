@@ -194,7 +194,12 @@ def get_events(
             e.verification_status,
             e.risk_reasons,
             l.latitude,
-            l.longitude
+            l.longitude,
+            -- Which independent sources this reading has (for "N sources agree").
+            ARRAY(
+                SELECT DISTINCT s.source_name FROM sources s
+                WHERE s.event_id = e.event_id ORDER BY s.source_name
+            ) AS source_names
 
         FROM events e
 

@@ -335,10 +335,12 @@ Severity (official IMD thresholds): rain 24 h >= 64.5 mm medium, >= 115.6 high, 
 >= 45 high, >= 47 critical; cold <= 4 C medium, <= 2 C high; wind gusts >= 62 km/h medium, >= 89 high, >= 118 critical;
 fog (airport visibility): <= 500 m medium, < 200 m high, < 50 m critical (IMD moderate / dense / very dense fog).
 An IMD orange/red warning raises a reading to high/critical; yellow raises it to medium.
-Trust status: unverified = not confirmed by a second source (not bad); corroborated = a routine reading that independent
-sources (airport, model, radar) agree on; verified = a real hazard confirmed by two independent sources (IMD orange/red
-warning + matching measurement, or radar heavy rain + measured rain); needs review = something serious not confirmed, or
-sources disagree.
+Trust status (label on the site in brackets): unverified ("Not confirmed") = only one source, or sources that differ on something minor
+(not bad); corroborated ("Sources agree") = a routine reading that 2+ independent sources (airport, model, radar) agree on;
+verified ("Confirmed danger") = a real hazard confirmed by two independent sources (IMD orange/red warning + matching measurement, or radar
+heavy rain + measured rain) or by a human reviewer; needs review = something serious not confirmed, or sources disagree;
+rejected ("False alarm") = a human reviewer marked it as not real. Anyone can press "Re-check now" on an incident to fetch
+fresh data from every source and compare again.
 IMD colours: green no warning, yellow watch (be aware), orange alert (be prepared), red warning (take action).
 Day 1 of IMD warnings = today. LUVIA is not an official warning service; follow IMD and local authorities."""
 

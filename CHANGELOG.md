@@ -5,6 +5,152 @@ Newest entries first. Each entry says **what** changed, **why**, and **where in 
 
 ---
 
+## 2026-11-29 — Fifth card "Confirmed dangers"; "High priority" no longer jumps between 16 and 47
+
+### In simple words
+
+**What was the problem?**
+1. The confirmed dangers (2) were only mentioned in small text under "Double-checked", easy to miss.
+2. **"High priority" kept changing between 16 and 47.** The two numbers count different things:
+   - **16** is the number of districts with an IMD orange or red warning.
+   - **47** is LUVIA's own readings flagged high.
+
+   Every automatic refresh re-downloads the IMD warnings. While that download ran, the card stopped using the IMD number and showed the other count. So it flickered 16 → 47 → 16 on every refresh.
+
+**How we fixed it:**
+1. **A fifth card, "Confirmed dangers"**, shows the count in big numbers and names each danger: *"Amritsar · fog, Leh · cold"*.
+2. **"High priority" keeps the last IMD numbers while new ones download**, so it stays at 16. Its small line now says clearly that the 47 is a separate count of LUVIA readings.
+
+**How it works now:** five cards in one row: Weather readings · High priority · Needs review · Double-checked (32 of 58) · Confirmed dangers (2). On smaller screens they wrap to 3, or 2 on mobile. High priority stays steady across refreshes.
+
+### Technical details
+
+- **`LiveMapPage.jsx`:**
+  - `imdOk` no longer requires `!imd.loading`; it only checks that warnings exist. The old warnings are kept during a refresh, because `useWeatherData` replaces them only on success.
+  - new `totals.dangers` (city · hazard of each place whose top reading is `verified`)
+  - a fifth `StatCard`; the Double-checked card now uses the blue tone
+  - the High priority sub-line is reworded
+- **`styles/risk-additions.css`:** `.stats-grid` uses 5 columns, 3 below 1250 px and 2 below 780 px.
+- **Docs:** `docs/HOW_LUVIA_WORKS.md` §5.6, now "five number cards", with the High priority note.
+
+---
+
+## 2026-11-29 — "Verified 2" card replaced by "Double-checked 31 of 58"; "Verified" renamed "Confirmed danger"
+
+### In simple words
+
+**What was the problem?** The dashboard showed **"Verified: 2"** out of 58 places. That looked like only 2 places could be trusted and the rest of the data wasn't trustworthy. In fact "Verified" was only ever used for **dangers** (fog, cold, heavy rain…). Normal weather is never "verified" because there is no danger to confirm, even when 3 sources agree on it.
+
+**How we fixed it:**
+- **The last dashboard card is now "Double-checked: 31 of 58".** It counts every place backed by 2 or more independent sources: 29 with normal weather where sources agree, plus 2 confirmed dangers. This is the real trust number.
+- **"Verified" is now called "Confirmed danger" everywhere**, so nobody reads it as "trusted": the map legend, labels, filters, Analytics, the Verification page and the chatbot.
+
+**How it works now:** at a glance you see that more than half of all places are double-checked. "Confirmed danger" shows how many dangers are confirmed. That number is small on calm days and grows when there's real bad weather.
+
+### Technical details
+
+- **`LiveMapPage.jsx`:**
+  - the stat card is now `Double-checked`, with value = `verifiedPlaces + corroboratedPlaces` "of" `places`, and a sub-line that splits normal weather from confirmed dangers
+  - the quick view is renamed "Confirmed dangers"
+  - the status filter now shows the friendly labels
+- **`constants/severity.js`:** the `verified` label is now `Confirmed danger` (the database value stays `verified`).
+- **Also renamed in:** `IndiaMap.jsx` (legend), `AnalyticsPage.jsx` (trust bar and pointer), `VerificationPage.jsx` (tab and metric).
+- **New style:** `.stat-of`.
+- **Chatbot:** `knowledge.py`, `tools.py` and `assistant.py` use the new names and explain "Double-checked".
+- **Docs:** `docs/HOW_LUVIA_WORKS.md` cards table, §9.1 labels, rules, limits and dictionary.
+
+---
+
+## 2026-11-29 — More real dangers reach "Verified"; dashboard cards count places like the map
+
+### In simple words
+
+**What was the problem?**
+- **Verified stayed at 1.** A danger could only become "Verified" if an IMD warning or the radar backed it up. But Leh was freezing (model -0.2 °C) **and** Leh airport's own thermometer said 0.0 °C. That is two independent sources measuring the same cold, yet it stayed "Needs review", only because IMD had no cold warning for Leh.
+- **The numbers didn't match.** The "Needs review" card said 80 while the map said 11: the card counted every 15-minute reading, the map counted places.
+
+**How we fixed it:**
+1. **New Verified rule.** If the **weather model and an airport station each measure the same danger on their own** (using LUVIA's own limits, e.g. cold ≤ 4 °C) and don't disagree on that value, it is **Verified**. This matches what "Verified" promises: two independent sources.
+2. **Old readings re-checked.** We re-checked the last 48 hours under the rules: **Leh (3 readings) and Srinagar (1) became Verified**. 13 readings in Kochi, Madurai, Kozhikode and others moved from "Not confirmed" to "Sources agree", because their status was out of date.
+3. **The cards count places, like the map.** The small line underneath still gives the number of readings.
+
+**How it works now:** the cards and the map legend show the same numbers (right now **Needs review 10 places**, **Verified 2 places**: Amritsar fog and Leh cold). A single source alone still can't verify anything, and a reviewer's "False alarm" still beats everything.
+
+### Technical details
+
+- **`backend/app/ai/corroboration.py`:**
+  - `read_source()` adds `hazards` (families from `severity.classify_readings` on that source's own readings).
+  - `corroborate()` returns `confirmed_hazards`: families seen by both the model and a station.
+  - `apply_rules()` marks a reading `verified` (0.85) when severity is medium or worse, the event's family (`EVENT_FAMILY`) is in `confirmed_hazards`, and its value check (`FAMILY_CHECK`: temperature / wind / rain) isn't a disagreement. Reason: "Cross-check: airport VILH and Open-Meteo model each measured cold-wave temperatures on their own (two independent measurements)".
+  - `rejected` is now kept like `verified`.
+- **One-time re-assessment** of 160 medium+ readings with 2+ sources from the last 48 h via `reassess_event()`; 17 changed.
+- **`LiveMapPage.jsx`:** the Needs review and Verified cards use per-place counts (`groupByLocation` top reading, same as the `IndiaMap` legend), with the reading counts in the sub-line.
+- **Tests:** 3 new tests in `tests/test_verification.py` (model + airport verifies; one source doesn't; a reviewer's false alarm wins). **86 offline tests pass.**
+- **Docs:** `docs/HOW_LUVIA_WORKS.md` §5.6 cards and §9.4 rule 2b.
+
+---
+
+## 2026-11-29 — Verification fixed: "N sources agree", a real "Re-check now" button, and a human reviewer
+
+### In simple words
+
+**What was the problem?**
+LUVIA already compared its sources automatically (weather model vs airport station vs IMD radar vs IMD warnings), but nobody could see or use that properly:
+1. **62% of readings had only one source** (the model), so they could never be double-checked. 20 of the 58 cities had no airport station at all.
+2. **The labels were confusing.** Nobody knew the difference between "Verified" and "Corroborated", and "Unverified" sounded like "wrong" when it only meant "nothing to compare with".
+3. **The "Run backend verification" button did almost nothing useful.** It re-ran the same check on the same old data and showed a technical popup ("POST /verify…"). Its time and distance scores were always high, because all sources are for the same city and time, so they proved nothing.
+4. **A person had no way to say** "I checked, this really happened" or "this is a false alarm".
+
+**How we fixed it:**
+1. **More second sources.** A city without its own airport now uses a **nearby airport within about 45 km** (for example Gurugram uses Delhi airport, 14 km away; Thane uses Mumbai, 18 km). We first tested which airports actually publish reports. 13 more cities got a second source: **51 of 58 cities now have an airport**.
+2. **Clear labels + a source count.** Every reading now says how many independent sources back it, e.g. **"3 sources: Airport · Model · Radar"**. The labels are now:
+   - **Verified:** a real danger confirmed by 2 independent sources, or by a reviewer
+   - **Sources agree:** a normal reading double-checked by 2+ sources (was "Corroborated")
+   - **Needs review:** something serious that isn't confirmed, or sources that disagree
+   - **Not confirmed:** only one source, or a minor difference; not wrong (was "Unverified")
+   - **False alarm:** a reviewer rejected it (new)
+3. **"Re-check now" really checks again.** It fetches **fresh** data for that city from the weather model, the airport and the IMD radar, saves it, and compares them. The result appears in about 5 seconds, with every comparison listed, e.g. *"temperature: airport 18 °C vs model 17 °C → agree"*.
+4. **Reviewer decision.** A person can press **"It really happened"** (→ Verified) or **"False alarm"**, with a note. Automatic checks never overwrite this, and **Undo review** brings back the automatic label.
+
+**How it works now:**
+- **In the incident details:** a new **"How sure are we?"** box shows the label, its meaning, the sources behind it, the Re-check button and the reviewer buttons.
+- **In the incident list:** each row shows "· N sources".
+- **On the Verification page:** a "Reviewed by a person" tab and count, and a Sources column.
+- **Tested live:** Gurugram went from "Not confirmed (Model only)" to **"Sources agree (Airport · Model, 4 of 4 checks agree)"** after pressing Re-check now. Confirm and Undo were tested on the same reading, and it was back to its original state afterwards.
+
+### Technical details
+
+- **More airports:**
+  - `backend/app/ingestion/locations.py`: `metar_icao` was set for Gurugram (VIDP), Thane (VABB), Gandhinagar (VAAH), Dehradun (VIDN), Amaravati (VOBZ), Imphal (VEIM), Agartala (VEAT), Shillong (VEBI), Aizawl (VELP), Kohima (VEMR, 41 km), Itanagar (VEHO), Puducherry (VOPC) and Udaipur (VAUD). All were checked against aviationweather.gov and are 3–41 km away.
+  - Still none for Pune, Shimla, Gangtok, Port Blair, Kanpur, Prayagraj and Jodhpur: VAPO, VISM, VOPB, VIKA, VEAB and VIJO return no reports, and Gangtok's nearest reporting airport is too far.
+- **`metar_adapter.py`:**
+  - `distance_km()`; `raw.distance_km` is stored with each report.
+  - The city position is used when the report's position is a placeholder (VEHO sends -99.99).
+- **`event_persistence.find_existing(..., city=)`:** METAR duplicate detection is per city, so one airport can serve two cities.
+- **`live_pipeline.py`:**
+  - `ingest_open_meteo / ingest_metar / ingest_radar(locations=None)`; the radar fetches only the needed station.
+  - New `recheck_city(city)`: runs all three for one city, then re-assesses the city's best-checked reading of the last hour (most sources, then newest).
+  - `STATUS_RANK["rejected"] = 3`, so a METAR merge can't override a reviewer.
+  - `apply_rules()` already keeps `verified`/`rejected` as the base status.
+- **`backend/app/api/verification.py`** (rewritten):
+  - **`POST /verify?event_id=`** runs `recheck_city` and returns `event_id` (possibly a fresher reading of the same city), `fresh`, `status`, `sources[{name,label}]`, `checks`, `agree`, `disagree` and `reasons`.
+  - **`POST /verify/review`** takes `{event_id, decision: confirm|false_alarm|clear, note}`:
+    - it sets `verified`/`rejected` and adds a `Reviewer: …` reason
+    - the `verification.evidence_summary` row stores `automatic_status`/`automatic_confidence`, so `clear` restores the automatic verdict
+  - The always-high temporal/spatial/credibility scores were removed.
+- **`backend/app/api/events.py`:** `GET /events` returns `source_names` per reading.
+- **Frontend:**
+  - `constants/severity.js`: new labels and hints, `SOURCE_LABELS`, `sourceSummary()`, `isReviewed()`.
+  - New `components/VerificationBox.jsx`, used in `EventDetails.jsx`; the old button and its `window.confirm` popup are gone.
+  - `services/verificationService.js`: `verifyEvent` and a new `reviewEvent`. `App.jsx` adds `handleReview`, and after a re-check it selects the fresh reading.
+  - `EventList.jsx`: source count. `VerificationPage.jsx`: Reviewed tab, Sources column, new help text. Wording updated in `IndiaMap`, `SourceEvidence`, `LiveMapPage` and `AnalyticsPage`.
+  - `.vbox*`, `.source-count` and `.table-sources` styles.
+- **Chatbot:** `assistant.py`, `knowledge.py` and `tools.py` explain the new labels, reviewer decisions and Re-check.
+- **Tests:** `tests/test_verification.py` was rewritten (8 tests): re-check, confirm, false alarm → undo restores the automatic status, bad decisions refused, automatic rules never override a reviewer, nearby airport distance, placeholder coordinates. The old tests of the removed scoring are gone. **83 offline tests pass.**
+- **Docs:** `docs/HOW_LUVIA_WORKS.md` §6.7, §7, §9.1, §9.2, §9.4–9.8, the FAQ, the dictionary and the file map are updated.
+
+---
+
 ## 2026-11-29 — Live Map: city drop-down search moved next to the map; IMD note made one line
 
 ### In simple words

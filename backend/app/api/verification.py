@@ -1,226 +1,159 @@
+"""Verification actions for one event.
 
-"""Re-assess one event from its stored source evidence.
+POST /verify?event_id=N         "Re-check now": fetch FRESH data for the event's city
+                                from every source (Open-Meteo model, the airport's METAR,
+                                the nearest IMD radar), store it, and cross-check the
+                                city's newest reading again (backend/app/ai/corroboration.py).
+POST /verify/review              A human decision on an event: "confirm" (it really
+                                happened -> verified) or "false_alarm" (-> rejected),
+                                with an optional note. Automatic checks never undo it.
 
-The verdict comes from ``reassess_event``: it compares what the independent
-sources (model, airport station, radar) actually measured. Timing, distance and
-credibility scores are still computed and stored as supporting numbers.
+Both write the current assessment to the ``verification`` table.
 """
 
 import json
 
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from backend.app.database import engine
-from backend.app.services.event_persistence import reassess_event
+from backend.app.ingestion.live_pipeline import recheck_city
+from backend.app.services.event_persistence import load_sources, reassess_event, update_assessment
 
 router = APIRouter(prefix="/verify", tags=["Verification"])
 
+ROLE_NAMES = {"OPEN_METEO": "Weather model", "METAR": "Airport station", "IMD_STATION": "IMD station",
+              "IMD_RADAR": "IMD radar"}
+REVIEW_PREFIX = "Reviewer: "
+
+
+def _float(value):
+    return None if value is None else float(value)
+
+
+def _event(connection, event_id: int):
+    event = connection.execute(
+        text("""
+            SELECT event_id, city, event_type, title, severity, verification_status,
+                   credibility_score, risk_reasons, event_timestamp
+            FROM events WHERE event_id = :id
+        """),
+        {"id": event_id},
+    ).mappings().first()
+    if not event:
+        raise HTTPException(status_code=404, detail="Event not found")
+    return event
+
+
+def _save_verification(connection, event_id, status, confidence, summary):
+    connection.execute(
+        text("""
+            INSERT INTO verification (event_id, corroboration_score, final_score, status, evidence_summary)
+            VALUES (:event_id, :corroboration, :final, :status, CAST(:summary AS JSONB))
+            ON CONFLICT (event_id) DO UPDATE SET
+                corroboration_score = EXCLUDED.corroboration_score,
+                final_score = EXCLUDED.final_score,
+                status = EXCLUDED.status,
+                evidence_summary = EXCLUDED.evidence_summary,
+                verified_at = CURRENT_TIMESTAMP
+        """),
+        {
+            "event_id": event_id,
+            "corroboration": min(len(summary.get("sources", [])) / 3, 1.0),
+            "final": confidence,
+            "status": status,
+            "summary": json.dumps(summary, default=str),
+        },
+    )
+
 
 @router.post("")
-def verify_event(event_id: int):
-    # Fetch the event timestamp and its stored geographic coordinates.
-    event_query = text("""
-        SELECT
-            e.event_id,
-            e.event_timestamp,
-            l.latitude AS event_latitude,
-            l.longitude AS event_longitude
-        FROM events e
-        LEFT JOIN LATERAL (
-            SELECT latitude, longitude
-            FROM locations
-            WHERE event_id = e.event_id
-            ORDER BY location_id
-            LIMIT 1
-        ) l ON TRUE
-        WHERE e.event_id = :event_id
-    """)
+def recheck_event(event_id: int):
+    """Re-check the event's city with fresh data from every source."""
+    with engine.connect() as connection:
+        event = _event(connection, event_id)
+    if not event["city"]:
+        raise HTTPException(status_code=422, detail="This event has no city to re-check")
 
-    # Retrieve all source evidence attached to this event.
-    source_query = text("""
-        SELECT
-            source_type,
-            source_timestamp,
-            latitude,
-            longitude,
-            credibility_score
-        FROM sources
-        WHERE event_id = :event_id
-    """)
+    try:
+        result = recheck_city(event["city"])
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    new_id = result["event_id"] or event_id
     with engine.begin() as connection:
-        event = connection.execute(
-            event_query, {"event_id": event_id}
-        ).mappings().first()
-
-        if not event:
-            raise HTTPException(
-                status_code=404, detail="Event not found"
-            )
-
-        sources = connection.execute(
-            source_query, {"event_id": event_id}
-        ).mappings().all()
-
-        # Use only source timestamps that can be compared with the event.
-        temporal_scores = []
-        for source in sources:
-            timestamp = source["source_timestamp"]
-
-            if timestamp is not None and event["event_timestamp"] is not None:
-                # A difference of one hour gives a score of 0.5.
-                hours_apart = abs(
-                    (timestamp - event["event_timestamp"]).total_seconds()
-                ) / 3600
-
-                temporal_scores.append(1 / (1 + hours_apart))
-
-        # Missing timestamps provide no temporal evidence.
-        temporal_score = (
-            sum(temporal_scores) / len(temporal_scores)
-            if temporal_scores else 0.0
-        )
-
-        # Compare source coordinates with the event's stored location.
-        spatial_scores = []
-        event_lat = event["event_latitude"]
-        event_lon = event["event_longitude"]
-
-        if event_lat is not None and event_lon is not None:
-            for source in sources:
-                lat = source["latitude"]
-                lon = source["longitude"]
-
-                if lat is None or lon is None:
-                    continue
-
-                # ST_Distance on geography returns metres.
-                distance_query = text("""
-                    SELECT ST_Distance(
-                        ST_SetSRID(
-                            ST_MakePoint(:event_lon, :event_lat), 4326
-                        )::geography,
-                        ST_SetSRID(
-                            ST_MakePoint(:source_lon, :source_lat), 4326
-                        )::geography
-                    )
-                """)
-
-                distance_m = connection.execute(
-                    distance_query,
-                    {
-                        "event_lon": event_lon,
-                        "event_lat": event_lat,
-                        "source_lon": lon,
-                        "source_lat": lat,
-                    },
-                ).scalar_one()
-
-                # Nearby coordinates provide stronger spatial consistency.
-                spatial_scores.append(
-                    max(0.0, 1 - distance_m / 100_000)
-                )
-
-        spatial_score = (
-            sum(spatial_scores) / len(spatial_scores)
-            if spatial_scores else 0.0
-        )
-
-        # Use recorded credibility values; never invent missing scores.
-        credibility_values = [
-            float(source["credibility_score"])
-            for source in sources
-            if source["credibility_score"] is not None
-        ]
-
-        source_score = (
-            sum(credibility_values) / len(credibility_values)
-            if credibility_values else 0.0
-        )
-
-        # Multiple rows of the same type do not count as independent types.
-        distinct_types = {
-            source["source_type"]
-            for source in sources
-            if source["source_type"]
-            and source["source_type"].lower() != "mock"
+        assessment = reassess_event(connection, new_id)
+        current = _event(connection, new_id)
+        sources = sorted({s["source_name"] for s in load_sources(connection, new_id)})
+        summary = {
+            "kind": "recheck",
+            "sources": sources,
+            "checks": assessment["checks"],
+            "fetch": [{k: v for k, v in step.items() if k != "failures"} | {"errors": len(step.get("failures", []))}
+                      for step in result["steps"]],
         }
-
-        corroboration_score = min(len(distinct_types) / 3, 1.0)
-
-        # Preserve the project's existing weighting.
-        final_score = (
-            temporal_score * 0.25
-            + spatial_score * 0.25
-            + source_score * 0.20
-            + corroboration_score * 0.30
-        )
-
-        # The status comes from comparing what the independent sources actually
-        # measured (backend/app/ai/corroboration.py), not from the scores above,
-        # which only show that the sources are close in time and place.
-        assessment = reassess_event(connection, event_id)
-        status = assessment["status"]
-        if assessment["confidence"] is not None:
-            final_score = float(assessment["confidence"])
-
-        # Save or refresh the current assessment for this event.
-        connection.execute(
-            text("""
-                INSERT INTO verification (
-                    event_id, temporal_score, spatial_score,
-                    source_score, corroboration_score,
-                    final_score, status, evidence_summary
-                )
-                VALUES (
-                    :event_id, :temporal_score, :spatial_score,
-                    :source_score, :corroboration_score,
-                    :final_score, :status,
-                    CAST(:evidence_summary AS JSONB)
-                )
-                ON CONFLICT (event_id)
-                DO UPDATE SET
-                    temporal_score = EXCLUDED.temporal_score,
-                    spatial_score = EXCLUDED.spatial_score,
-                    source_score = EXCLUDED.source_score,
-                    corroboration_score = EXCLUDED.corroboration_score,
-                    final_score = EXCLUDED.final_score,
-                    status = EXCLUDED.status,
-                    evidence_summary = EXCLUDED.evidence_summary,
-                    verified_at = CURRENT_TIMESTAMP
-            """),
-            {
-                "event_id": event_id,
-                "temporal_score": temporal_score,
-                "spatial_score": spatial_score,
-                "source_score": source_score,
-                "corroboration_score": corroboration_score,
-                "final_score": final_score,
-                "status": status,
-                "evidence_summary": (
-                    json.dumps({
-                        "source_count": len(sources),
-                        "timestamp_samples": len(temporal_scores),
-                        "spatial_samples": len(spatial_scores),
-                        "credible_source_samples": len(credibility_values),
-                        "independent_source_types": len(distinct_types),
-                        "checks": assessment["checks"],
-                    }, default=str)
-                ),
-            },
-        )
+        _save_verification(connection, new_id, current["verification_status"],
+                           assessment["confidence"], summary)
 
     return {
-        "event_id": event_id,
-        "status": status,
-        "confidence": round(final_score, 4),
-        "evidence": {
-            "temporal_score": round(temporal_score, 4),
-            "spatial_score": round(spatial_score, 4),
-            "source_score": round(source_score, 4),
-            "corroboration_score": round(corroboration_score, 4),
-        },
+        "event_id": new_id,
+        "previous_event_id": event_id,
+        "fresh": result["event_id"] is not None and result["event_id"] != event_id,
+        "observed_at": current["event_timestamp"],
+        "status": current["verification_status"],
+        "severity": current["severity"],
+        "confidence": assessment["confidence"],
+        "sources": [{"name": s, "label": ROLE_NAMES.get(s, s)} for s in sources],
         "checks": assessment["checks"],
+        "agree": len(assessment["agree"]),
+        "disagree": len(assessment["disagree"]),
         "reasons": assessment["reasons"],
     }
+
+
+class Review(BaseModel):
+    event_id: int
+    decision: str = Field(pattern="^(confirm|false_alarm|clear)$")
+    note: str | None = Field(default=None, max_length=300)
+
+
+@router.post("/review")
+def review_event(review: Review):
+    """Save a human decision. ``clear`` removes it and lets the automatic checks decide again."""
+    note = (review.note or "").strip()
+    with engine.begin() as connection:
+        event = _event(connection, review.event_id)
+        reasons = [r for r in (event["risk_reasons"] or []) if not str(r).startswith(REVIEW_PREFIX)]
+        # The automatic status before any human decision, so "clear" can restore it.
+        earlier = connection.execute(
+            text("SELECT evidence_summary FROM verification WHERE event_id = :id"), {"id": review.event_id}
+        ).scalar_one_or_none() or {}
+        if isinstance(earlier, str):
+            earlier = json.loads(earlier)
+        automatic = (earlier.get("automatic_status") if earlier.get("kind") == "human_review"
+                     else event["verification_status"]) or "unverified"
+
+        if review.decision == "clear":
+            # Back to the automatic verdict: drop the human status and re-run the checks.
+            update_assessment(connection, review.event_id, event["severity"], automatic,
+                              _float(earlier.get("automatic_confidence", event["credibility_score"])), reasons)
+            connection.execute(text("DELETE FROM verification WHERE event_id = :id"), {"id": review.event_id})
+            assessment = reassess_event(connection, review.event_id)
+            return {"event_id": review.event_id, "status": assessment["status"], "review": None}
+
+        status = "verified" if review.decision == "confirm" else "rejected"
+        text_ = ("confirmed this really happened" if status == "verified" else "marked this as a false alarm")
+        reasons.append(f"{REVIEW_PREFIX}{text_}{f' — {note}' if note else ''}")
+        confidence = 1.0 if status == "verified" else 0.0
+        update_assessment(connection, review.event_id, event["severity"], status, confidence, reasons)
+        sources = sorted({s["source_name"] for s in load_sources(connection, review.event_id)})
+        _save_verification(connection, review.event_id, status, confidence, {
+            "kind": "human_review", "decision": review.decision, "note": note or None, "sources": sources,
+            "automatic_status": automatic,
+            "automatic_confidence": _float(earlier.get("automatic_confidence") if earlier.get("kind") == "human_review"
+                                           else event["credibility_score"]),
+        })
+
+    return {"event_id": review.event_id, "status": status,
+            "review": {"decision": review.decision, "note": note or None}}

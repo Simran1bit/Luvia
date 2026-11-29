@@ -12,6 +12,7 @@ onto WMO weather codes so ``severity.classify_readings`` can use them.
 
 import json
 import math
+from math import asin, cos, radians, sin, sqrt
 from datetime import datetime, timezone
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -115,6 +116,13 @@ def fog_reading(report: dict) -> tuple[float | None, str | None]:
     return vis, cause
 
 
+def distance_km(lat1, lon1, lat2, lon2) -> float:
+    """Great-circle distance in km."""
+    p1, p2 = radians(lat1), radians(lat2)
+    a = sin((p2 - p1) / 2) ** 2 + cos(p1) * cos(p2) * sin(radians(lon2 - lon1) / 2) ** 2
+    return 6371.0 * 2 * asin(sqrt(a))
+
+
 def _to_kmh(knots):
     return round(float(knots) * KNOTS_TO_KMH, 1) if isinstance(knots, (int, float)) else None
 
@@ -127,6 +135,12 @@ def parse_metar(report: dict, location: dict) -> dict:
     code = weather_code_from_wx(report.get("wxString"))
 
     fog_vis, fog_cause = fog_reading(report)
+
+    # Station position; some reports carry a placeholder (-99.99) instead.
+    lat, lon = report.get("lat"), report.get("lon")
+    if not (isinstance(lat, (int, float)) and isinstance(lon, (int, float)) and abs(lat) <= 90 and abs(lon) <= 180):
+        lat, lon = location["latitude"], location["longitude"]
+    distance = round(distance_km(lat, lon, location["latitude"], location["longitude"]), 1)
     readings = {"temp_c": temp, "gust_kmh": gust_kmh, "weather_code": code,
                 "visibility_m": fog_vis, "visibility_cause": fog_cause}
 
@@ -135,8 +149,8 @@ def parse_metar(report: dict, location: dict) -> dict:
         "location_name": location["location_name"],
         "state": location.get("state"),
         # Station coordinates, not the city centre: this is where it was measured.
-        "latitude": report.get("lat", location["latitude"]),
-        "longitude": report.get("lon", location["longitude"]),
+        "latitude": lat,
+        "longitude": lon,
         "temperature": temp,
         "humidity": relative_humidity(temp, report.get("dewp")),
         "rainfall": None,  # METAR does not report a rainfall amount
@@ -146,6 +160,7 @@ def parse_metar(report: dict, location: dict) -> dict:
         "raw": {
             "icao": report.get("icaoId"),
             "station_name": report.get("name"),
+            "distance_km": distance,  # from the city centre LUVIA reports for
             "raw_metar": report.get("rawOb"),
             "wx": report.get("wxString"),
             "wind_dir": report.get("wdir"),

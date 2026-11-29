@@ -5,7 +5,7 @@ FAQ = {
     "flood": "Flooding occurs when water inundates normally dry land. Move to higher ground, avoid walking or driving through floodwater, and follow official evacuation instructions.",
     "cyclone": "A tropical cyclone is an organized rotating storm system over warm tropical waters. Follow IMD bulletins, secure loose outdoor items, and evacuate if authorities instruct you to.",
     "safety": "For severe weather, prioritize official IMD and local-authority instructions. Keep alerts enabled, prepare essentials, avoid floodwater and exposed areas during lightning, and seek shelter when advised.",
-    "verification": "Verified = a real hazard confirmed by two independent sources (an IMD orange/red warning plus a matching measurement, or radar heavy rain plus measured rain). Corroborated = a routine reading that independent sources agree on. Needs review = something serious that is not confirmed, or sources that disagree.",
+    "verification": "Confirmed danger (status verified) = a real hazard confirmed by two independent sources (an IMD orange/red warning plus a matching measurement, or radar heavy rain plus measured rain). Sources agree (corroborated) = a routine reading that 2+ independent sources (airport, model, radar) agree on. Needs review = something serious that is not confirmed, or sources that disagree. Not confirmed = only one source, nothing to compare (not wrong). False alarm = a human reviewer rejected it; a reviewer can also confirm a report, which makes it Verified.",
     "severity": "LUVIA rates severity with official IMD thresholds, e.g. 24 h rain of 64.5 mm or more is medium (heavy), 115.6 mm high, 204.5 mm critical; 45 °C or more is high (heat wave). An IMD orange/red warning raises a reading to high/critical.",
 }
 

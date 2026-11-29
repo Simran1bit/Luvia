@@ -4,6 +4,8 @@ import { aqiCategory, airForCity } from '../services/airQualityService';
 import { getEventDetails } from '../services/eventService';
 import SourceEvidence from './SourceEvidence';
 import WeatherHistory from './WeatherHistory';
+import VerificationBox from './VerificationBox';
+import { VERIFICATION, normalizeVerification } from '../constants/severity';
 
 function dateLabel(value) {
   if (!value) return 'Timestamp unavailable';
@@ -32,18 +34,15 @@ function AirQualityBlock({ air }) {
   );
 }
 
-export default function EventDetails({ event, onClose, onVerify, mode = 'demo', airCities = [] }) {
+export default function EventDetails({ event, onClose, onVerify, onReview, mode = 'demo', airCities = [] }) {
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
-  const [verifyLoading, setVerifyLoading] = useState(false);
-  const [verifyMessage, setVerifyMessage] = useState('');
 
   useEffect(() => {
     let cancelled = false;
     setDetail(null);
     setDetailError('');
-    setVerifyMessage('');
     if (!event || mode !== 'live' || event.demo) return () => { cancelled = true; };
     setDetailLoading(true);
     getEventDetails(event.id)
@@ -61,22 +60,7 @@ export default function EventDetails({ event, onClose, onVerify, mode = 'demo', 
     : event;
   const sources = detail?.sources || [];
   const linkedSources = sources.filter(source => source?.source_url);
-  const canVerify = mode === 'live' && !event.demo && typeof onVerify === 'function';
-  async function handleVerify() {
-    if (!canVerify || verifyLoading) return;
-    const confirmed = window.confirm(`Run the backend verification action for event ${event.id}? This sends a POST request to your LUVIA backend.`);
-    if (!confirmed) return;
-    setVerifyLoading(true);
-    setVerifyMessage('');
-    try {
-      const result = await onVerify(event);
-      setVerifyMessage(typeof result === 'string' ? result : 'Verification request completed. Refreshing the event record…');
-    } catch (error) {
-      setVerifyMessage(`Verification failed: ${error?.message || 'Unknown error'}`);
-    } finally {
-      setVerifyLoading(false);
-    }
-  }
+  const canAct = mode === 'live' && !event.demo && typeof onVerify === 'function' && typeof onReview === 'function';
 
   return <aside className="detail-card">
     <div className="detail-top"><span className="eyebrow">INCIDENT INTELLIGENCE</span><button className="icon-button" onClick={onClose} aria-label="Close details"><X size={17}/></button></div>
@@ -87,10 +71,11 @@ export default function EventDetails({ event, onClose, onVerify, mode = 'demo', 
     <div className="detail-facts">
       <div><Clock3/><span><small>Reported time</small><strong>{dateLabel(record.timestamp)}</strong></span></div>
       <div><AlertTriangle/><span><small>Event type</small><strong>{record.event_type || 'Not provided'}</strong></span></div>
-      <div><ShieldCheck/><span><small>Verification status</small><strong>{(record.verification_status || 'unknown').replaceAll('_', ' ')}</strong></span></div>
+      <div><ShieldCheck/><span><small>Verification status</small><strong>{VERIFICATION[normalizeVerification(record.verification_status)]?.label || record.verification_status}</strong></span></div>
       <div><FileSearch/><span><small>Credibility score</small><strong>{record.confidence_score == null ? 'Not available' : record.confidence_score}</strong></span></div>
     </div>
     {(record.risk_reasons?.length > 0 || record.imd_alert) && <div className="risk-block"><div className="evidence-heading"><h3>Why this is flagged</h3>{record.imd_alert && <span className={`imd-pill ${record.imd_alert.color}`}>IMD {record.imd_alert.color}</span>}</div><ul>{record.risk_reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>{record.imd_alert?.description && <p className="risk-desc">{record.imd_alert.description}</p>}<small>Severity and review status are derived from official IMD district warnings and stored backend classification. They are triage signals, not confirmation.</small></div>}
+    {!record.demo && <VerificationBox event={record} canAct={canAct} onVerify={onVerify} onReview={onReview} />}
     {record.description && <div className="evidence-block"><div className="evidence-heading"><h3>Description</h3></div><p>{record.description}</p></div>}
     {!record.demo && <AirQualityBlock air={airForCity(airCities, record.city)} />}
     <div className="evidence-block"><div className="evidence-heading"><h3>Evidence & sources</h3><span className="evidence-count">{sources.length ? `${sources.length} source${sources.length > 1 ? 's' : ''}` : linkedSources.length || record.source_url || record.evidence_url ? 'Available' : 'None linked'}</span></div>
@@ -103,9 +88,6 @@ export default function EventDetails({ event, onClose, onVerify, mode = 'demo', 
       {!record.source_url && !record.evidence_url && linkedSources.length === 0 && !sources.length && !detailLoading && <div className="no-evidence">No source URL or evidence media is available for this record.</div>}
       {(record.source_url || record.evidence_url || linkedSources.length > 0) && <p className="evidence-caveat">A linked post or video is supporting material, not automatic proof of the claimed location or event.</p>}
     </div>
-    <button className="primary-button full-button" onClick={handleVerify} disabled={!canVerify || verifyLoading}>{verifyLoading ? 'Submitting…' : 'Run backend verification'} {verifyLoading ? <LoaderCircle size={16} className="spin"/> : <ShieldCheck size={16}/>}</button>
-    {mode === 'demo' || record.demo ? <small className="disabled-note">Verification actions are disabled for synthetic demo records.</small> : <small className="disabled-note">This sends POST /verify?event_id=… to your backend after confirmation.</small>}
-    {verifyMessage && <p className="detail-verify-message" role="status">{verifyMessage}</p>}
   </aside>;
 }
 function CloudArt(){return <div className="cloud-scene"><span className="cloud c1"/><span className="cloud c2"/><span className="rain-line r1"/><span className="rain-line r2"/><span className="rain-line r3"/><span className="rain-line r4"/><span className="sun-glow"/></div>}

@@ -142,8 +142,8 @@ export default function IndiaMap({ events, selected, onSelect, stateFilter, onCl
         <span><i className="legend-dot" style={{ background: SEVERITY.medium.color }} /> Medium <b>{counts.medium}</b></span>
         <span><i className="legend-dot" style={{ background: SEVERITY.low.color }} /> Low <b>{counts.low}</b></span>
         <span><i className="legend-ring review" /> Needs review <b>{counts.review}</b></span>
-        <span><i className="legend-ring verified" /> Verified <b>{counts.verified}</b></span>
-        <span><i className="legend-ring corroborated" /> Corroborated <b>{counts.corroborated}</b></span>
+        <span><i className="legend-ring verified" /> Confirmed danger <b>{counts.verified}</b></span>
+        <span><i className="legend-ring corroborated" /> Sources agree <b>{counts.corroborated}</b></span>
         <span className="map-count">{groups.length} locations · {events.length} reports</span>
       </div>
     </section>

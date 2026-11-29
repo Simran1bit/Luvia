@@ -32,15 +32,29 @@ export const isPriority = (value) => severityRank(value) >= SEVERITY.high.rank;
 export const maxSeverity = (a, b) => (severityRank(a) >= severityRank(b) ? normalizeSeverity(a) : normalizeSeverity(b));
 
 // ---- Verification ---------------------------------------------------
+// Labels say what the cross-check found, in plain words.
 export const VERIFICATION = {
-  verified:     { label: 'Verified',     rank: 3, color: '#14966e' },
-  needs_review: { label: 'Needs review', rank: 2, color: '#e99a1a' },
-  // Routine reading confirmed by independent sources (airport station / radar vs model).
-  corroborated: { label: 'Corroborated', rank: 0.5, color: '#2f83d6' },
-  pending:      { label: 'Pending',      rank: 1, color: '#e99a1a' },
-  unverified:   { label: 'Unverified',   rank: 0, color: '#64748b' },
-  rejected:     { label: 'Rejected',     rank: -1, color: '#94a3b8' }
+  verified:     { label: 'Confirmed danger',  rank: 3,   color: '#14966e', hint: 'A real danger (fog, cold, heavy rain…) confirmed by two independent sources, or by a reviewer.' },
+  needs_review: { label: 'Needs review',      rank: 2,   color: '#e99a1a', hint: 'Something serious that is not confirmed yet, or sources that disagree.' },
+  // Routine reading that independent sources (airport station / radar vs model) agree on.
+  corroborated: { label: 'Sources agree',     rank: 0.5, color: '#2f83d6', hint: 'A normal reading double-checked: 2 or more independent sources agree.' },
+  pending:      { label: 'Pending',           rank: 1,   color: '#e99a1a', hint: 'Waiting for a check.' },
+  unverified:   { label: 'Not confirmed', rank: 0,   color: '#64748b', hint: 'Only one source, or sources that differ on something minor. Not wrong, just not double-checked.' },
+  rejected:     { label: 'False alarm',       rank: -1,  color: '#94a3b8', hint: 'A reviewer marked this as not real.' }
 };
+
+// ---- Sources --------------------------------------------------------
+export const SOURCE_LABELS = {
+  OPEN_METEO: 'Model', METAR: 'Airport', IMD_RADAR: 'Radar', IMD_STATION: 'IMD station'
+};
+/** Independent sources behind one reading, e.g. { count: 3, names: ['Airport', 'Model', 'Radar'] }. */
+export function sourceSummary(event) {
+  const raw = Array.isArray(event?.source_names) ? event.source_names : [];
+  const names = [...new Set(raw.map((s) => SOURCE_LABELS[s] || s))];
+  return { count: names.length, names };
+}
+/** True when a reviewer (not the automatic check) decided this event's status. */
+export const isReviewed = (event) => (event?.risk_reasons || []).some((r) => String(r).startsWith('Reviewer: '));
 
 export function normalizeVerification(value) {
   const key = String(value ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');

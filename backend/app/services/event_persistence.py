@@ -33,10 +33,14 @@ def _raw_content(event: dict) -> str | None:
     )
 
 
-def find_existing(connection, source_name, timestamp, latitude, longitude):
-    """Return the event_id already holding this exact source observation, if any."""
+def find_existing(connection, source_name, timestamp, latitude, longitude, city=None):
+    """Return the event_id already holding this exact source observation, if any.
+
+    ``city`` narrows the match to that city's events: one airport can serve two
+    cities (e.g. VIDP for New Delhi and Gurugram), and each city needs its own copy.
+    """
     return connection.execute(
-        text("""
+        text(f"""
             SELECT e.event_id
             FROM events e
             JOIN sources s ON s.event_id = e.event_id
@@ -44,6 +48,7 @@ def find_existing(connection, source_name, timestamp, latitude, longitude):
               AND s.source_timestamp = CAST(:timestamp AS TIMESTAMPTZ)
               AND s.latitude = :latitude
               AND s.longitude = :longitude
+              {"AND LOWER(e.city) = LOWER(:city)" if city else ""}
             LIMIT 1
         """),
         {
@@ -51,6 +56,7 @@ def find_existing(connection, source_name, timestamp, latitude, longitude):
             "timestamp": timestamp,
             "latitude": latitude,
             "longitude": longitude,
+            "city": city,
         },
     ).scalar_one_or_none()
 

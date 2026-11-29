@@ -19,8 +19,13 @@ and they differ legitimately at high-altitude stations (e.g. Leh).
 
 Status rules (``apply_rules``) - layered on top of severity.decide()
 --------------------------------------------------------------------
-verified      kept if already verified (IMD rule), or: measured rain/thunderstorm
-              hazard of medium+ AND radar shows heavy rain AND nothing disagrees.
+verified      kept if already verified (IMD rule or a human reviewer), or:
+              - measured rain/thunderstorm hazard of medium+ AND radar shows heavy
+                rain AND nothing disagrees, or
+              - measured hazard of medium+ that TWO independent measurements (the
+                model and an airport station) each show on their own, by LUVIA's
+                thresholds, and they do not disagree on the value behind it
+                (e.g. Leh: model -0.2 C and airport VILH 0.0 C, both cold-wave range).
 corroborated  otherwise-unverified reading, >= 2 independent source roles and
               >= 2 comparable checks, all agreeing.
 needs_review  medium+ severity where the sources disagree.
@@ -32,6 +37,8 @@ from __future__ import annotations
 import json
 from math import exp
 
+from backend.app.ai.severity import classify_readings
+
 TOLERANCE = {"temperature": 2.5, "humidity": 15.0, "wind": 10.0}
 UNITS = {"temperature": "°C", "humidity": "%", "wind": "km/h"}
 ROLE_OF = {"OPEN_METEO": "model", "METAR": "station", "IMD_STATION": "station", "IMD_RADAR": "radar"}
@@ -39,6 +46,21 @@ RAIN_CODES = set(range(51, 68)) | set(range(80, 83)) | {95, 96, 99}
 REASON_PREFIX = "Cross-check: "
 SEVERITY_RANK = {"unknown": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
 RAIN_EVENT_TYPES = {"heavy_rainfall", "thunderstorm"}
+# Event type -> hazard family (see live_pipeline.HAZARD_EVENT_TYPES), and the check
+# that compares the value behind that hazard between sources.
+EVENT_FAMILY = {"cold_wave": "cold", "heat": "heat", "strong_wind": "wind", "heavy_rainfall": "rain",
+                "thunderstorm": "thunder", "snow": "snow", "fog": "fog"}
+FAMILY_CHECK = {"cold": "temperature", "heat": "temperature", "wind": "wind", "rain": "rain", "thunder": "rain"}
+FAMILY_WORD = {"cold": "cold-wave temperatures", "heat": "heat-wave temperatures", "wind": "strong wind",
+               "rain": "heavy rain", "thunder": "a thunderstorm", "snow": "snow", "fog": "fog"}
+
+
+def _hazards(readings: dict) -> set[str]:
+    """Hazard families these readings show on their own (LUVIA's thresholds)."""
+    try:
+        return {h.family for h in classify_readings(readings or {})}
+    except Exception:
+        return set()
 
 
 def _num(value):
@@ -88,6 +110,7 @@ def read_source(source: dict) -> dict | None:
             "humidity": _num(cur.get("relative_humidity_2m")),
             "wind": _num(cur.get("wind_speed_10m")),
             "wet": wet, "rain_text": f"{rain:.1f} mm in the last hour" if rain is not None else None,
+            "hazards": _hazards(readings),
         }
 
     if role == "station":
@@ -101,6 +124,7 @@ def read_source(source: dict) -> dict | None:
             "humidity": _humidity(temp, _num(raw.get("dewpoint_c"))),
             "wind": _num(raw.get("wind_kmh")),
             "wet": wet, "rain_text": (wx or "no precipitation reported") if name == "METAR" else None,
+            "hazards": _hazards(readings),
         }
 
     # radar
@@ -143,7 +167,11 @@ def corroborate(sources: list[dict]) -> dict:
                 "agree": first["wet"] == second["wet"],
             })
 
+    # A hazard family that both the model and a station measure on their own.
+    both = (model["hazards"] & station["hazards"]) if model and station else set()
+
     return {
+        "confirmed_hazards": sorted(both),
         "roles": sorted(by_role),
         "labels": [r["label"] for r in (station, model, radar) if r],
         "checks": checks,
@@ -175,12 +203,22 @@ def apply_rules(status: str, severity: str, event_type: str | None, confidence, 
             f"{REASON_PREFIX}{', '.join(result['labels'])} agree on {', '.join(names)}"
         )
 
-    if base == "verified":
+    if base in ("verified", "rejected"):  # IMD rule or a human reviewer already decided
         return base, confidence, reasons
 
     if (event_type in RAIN_EVENT_TYPES and rank >= 2 and result["radar_heavy_rain"]
             and not result["disagree"]):
         reasons.append(f"{REASON_PREFIX}radar confirms the measured rain (two independent sources)")
+        return "verified", max(confidence or 0, 0.85), reasons
+
+    family = EVENT_FAMILY.get(event_type or "")
+    disagreed = {c["check"] for c in result["disagree"]}
+    if (rank >= 2 and family in result.get("confirmed_hazards", [])
+            and FAMILY_CHECK.get(family) not in disagreed):
+        reasons.append(
+            f"{REASON_PREFIX}{' and '.join(result['labels'][:2])} each measured {FAMILY_WORD.get(family, family)} "
+            "on their own (two independent measurements)"
+        )
         return "verified", max(confidence or 0, 0.85), reasons
 
     if result["disagree"]:

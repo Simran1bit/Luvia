@@ -365,7 +365,7 @@ lists, because it controls them:
   unverified (explained in section 9).
 - **Severity:** critical / high / medium / low.
 - **Filters → Quick views:** one-click buttons: "High severity",
-  "Needs review", "Verified only".
+  "Needs review", "Confirmed dangers".
 - **Refresh:** fetch the newest data immediately.
 - **Clear:** remove all filters.
 
@@ -378,14 +378,15 @@ A thin line under the filter bar that says, for example:
   **DEMO DATA** (yellow) = made-up example data (only used for testing).
 - "shown of loaded" = how many pass your filters.
 
-### 5.6 The four number cards
+### 5.6 The five number cards
 
 | Card | What it counts |
 |---|---|
 | **Weather readings (48 h)** | How many weather readings were loaded (last 48 hours), and from how many places. Each place sends a new reading every 15 minutes, so every place is counted many times and this number is naturally large. That is why it is much bigger than the State activity tiles, which count each place once. A reading is a *measurement*, not necessarily a problem. |
-| **High priority** | When IMD warnings are available: the number of districts in India with an **orange or red** IMD warning today (the line below splits red vs orange, and adds how many of our own reports are high/critical). If IMD is unavailable, it counts our high/critical reports instead. |
-| **Needs review** | Reports that a human should look at: something serious that has *not* been confirmed, or sources that disagree. |
-| **Verified** | Serious events (hazards) that are confirmed by two independent sources, for example IMD + our measurement, or radar + our measurement. The line underneath also shows how many routine readings are **corroborated** (confirmed by independent sources, see section 9). |
+| **High priority** | When IMD warnings are available: the number of districts in India with an **orange or red** IMD warning today (the line below splits red vs orange, and adds how many of our own reports are high/critical). It keeps showing the last IMD numbers while the next refresh downloads, so it no longer jumps. Only if IMD has never loaded does it count our high/critical readings instead. |
+| **Needs review** | **Places** where a human should look: something serious that has *not* been confirmed, or sources that disagree. Counted per place, like the map legend; the small line adds how many readings that is in 48 h. |
+| **Confirmed dangers** | How many places have a **danger confirmed** by 2 independent sources or a reviewer, with their names, e.g. "Amritsar · fog, Leh · cold". Small on calm days. |
+| **Double-checked** | **How many of the places are backed by 2 or more independent sources**, e.g. "31 of 58". It adds up the places where sources agree on normal weather and the places with a **confirmed danger** (section 9). This is the trust number. "Confirmed danger" alone is small on calm days because it only counts dangers, not because the data is untrustworthy. |
 
 ### 5.7 India live map ("GEOGRAPHIC OVERVIEW")
 
@@ -504,7 +505,7 @@ still shows LUVIA's data directly.
 ### 5.12 The note at the bottom
 
 A reminder that "weather observations are measurements, not necessarily
-separate incidents", and that "Verified" only appears when the server has
+separate incidents", and that "Confirmed danger" only appears when the server has
 really confirmed something.
 
 ---
@@ -540,7 +541,7 @@ At the top of the panel are four buttons. Each one shows a simple, smooth
   but most viewers could not read them. The charts show the same idea
   ("was this weather unusual for this place?") in a form anyone can read.
   The **radar check itself still runs in the background**. It still helps
-  decide whether a report is "Verified"; only the picture was removed.
+  decide whether a report is "Confirmed danger"; only the picture was removed.
 
 ### 6.2 Title, place and severity
 
@@ -612,11 +613,26 @@ disagree). Example for Nagpur:
   city shows rain, and the picture time.
 - **"Original …" (folded):** the untouched raw data, for experts only.
 
-### 6.7 "Run backend verification" button
+### 6.7 "How sure are we?" box
 
-Asks the server to re-check this report right now using all its stored
-sources (the same check described in section 9), and saves the result.
-It asks you to confirm first.
+Under "Why this is flagged". It shows:
+
+- **The trust label in plain words**, with a one-line meaning (section 9.1),
+  and "· by a reviewer" if a person decided it.
+- **"Backed by N independent sources: Airport · Model · Radar"**, the
+  sources that stand behind this reading.
+- **Re-check now** (the big blue button). The server asks the weather
+  model, the city's airport station and the nearest IMD radar **again,
+  right now**, stores the new data, and compares them. After a few seconds
+  you see the result, e.g. *"Re-check done · Sources agree. Fresh reading
+  from 8:30 pm. 2 sources: Airport station, Weather model. 4 checks agree,
+  0 disagree."* Each check is listed (temperature 18 °C vs 17 °C → agree…).
+  The panel then shows that fresh reading.
+- **Reviewer decision:** after looking at the evidence, a person can press
+  **"It really happened"** (→ *Verified*) or **"False alarm"**, with an
+  optional note such as "confirmed by local news". The note is shown on the
+  report. **Undo review** brings back the automatic label. Automatic checks
+  never overwrite a reviewer's decision.
 
 ---
 
@@ -649,9 +665,11 @@ It asks you to confirm first.
     yellow / orange / red.
   - *Is it getting better or worse?*: IMD warnings for today and the next
     4 days.
-- **Verification console:** a table of reports that need a human
-  ("Reports to inspect"), with tabs for *needs review*, *verified* and
-  *all*. Clicking a report opens it on the main map.
+- **Verification console:** a table of reports to inspect, with tabs for
+  *needs review*, *verified*, *reviewed by a person* and *all*. Each row
+  shows its trust label and which sources back it (e.g. "Airport · Model ·
+  Radar"). **Inspect** opens the report on the main map, where you can
+  re-check it or give a reviewer decision (section 6.7).
 - **About:** a short description of LUVIA.
 
 ---
@@ -698,15 +716,23 @@ This is the most important idea in LUVIA: **one source alone is not
 proof.** Just like a journalist wants two independent witnesses, LUVIA wants
 independent sources to agree.
 
-### 9.1 The five trust labels
+### 9.1 The trust labels
 
-| Label | Colour on map | Meaning in plain words |
+Every reading shows **how many independent sources back it** (e.g. "3
+sources: Airport · Model · Radar") and one of these labels:
+
+| Label on the site | Colour on map | Meaning in plain words |
 |---|---|---|
-| **Unverified** | thin white ring | A normal reading that nobody has confirmed yet. *This is not bad.* It just means "not checked by a second source", or "checked, and something didn't match, but it's not serious". |
-| **Corroborated** | solid blue ring | A **normal, everyday reading** that **independent sources agree on**. E.g. the airport thermometer, the weather model and the radar all say "22 °C, dry". |
+| **Not confirmed** | thin white ring | A normal reading with **only one source**, or where sources differ on something minor. *This is not bad.* It just means "not double-checked". |
+| **Sources agree** | solid blue ring | A **normal, everyday reading** that **2 or more independent sources agree on**. E.g. the airport thermometer, the weather model and the radar all say "22 °C, dry". |
 | **Needs review** | dashed orange ring | **A human should look at this.** Something serious was seen but not confirmed, or IMD has a warning but our measurement doesn't show it, or the sources disagree about a medium-or-worse event. |
-| **Verified** | solid green ring | **A real danger confirmed by two independent sources**: either an official IMD orange/red warning + our measurement of the same kind of danger, or radar showing heavy rain + our measurement of heavy rain. |
+| **Confirmed danger** (verified) | solid green ring | **A real danger confirmed by two independent sources** (an official IMD orange/red warning + our measurement of the same kind of danger, or radar heavy rain + our measured heavy rain), **or confirmed by a reviewer**. |
+| **False alarm** | grey | A **reviewer** looked and decided it was not real. |
 | **Pending** | — | Waiting for a check (rarely used). |
+
+(Inside the database and the API the same labels are stored as
+`unverified`, `corroborated`, `needs_review`, `verified`, `rejected` and
+`pending`.)
 
 ### 9.2 Who counts as an independent witness?
 
@@ -714,7 +740,13 @@ There are three "roles":
 
 1. **The model:** Open-Meteo (a calculation).
 2. **The station:** the airport (METAR), and in future, IMD's own stations
-   (real thermometers etc.).
+   (real thermometers etc.). A city without its own airport uses a
+   **nearby airport within about 45 km**, e.g. Gurugram uses Delhi airport
+   (14 km), Thane uses Mumbai (18 km), Kohima uses Dimapur (41 km). The
+   distance is stored with every report. This gave 13 more cities a second
+   source, so 51 of the 58 cities now have an airport. Pune, Shimla,
+   Gangtok, Port Blair, Kanpur, Prayagraj and Jodhpur still don't: their
+   airports publish no reports, or none is close enough.
 3. **The radar:** IMD radar (real rain detection).
 
 Plus the **official opinion:** IMD district warnings.
@@ -742,16 +774,24 @@ reasons, so comparing them would create false alarms.
 
 ### 9.4 The rules, step by step
 
+0. If a **reviewer** decided (verified or false alarm), that decision
+   stays. Nothing automatic changes it.
 1. If the report is **already verified** (IMD rule), it stays verified.
 2. If it is a **rain or thunderstorm danger** (medium or worse) **and** the
-   radar shows **heavy** rain **and** no source disagrees → **Verified**
+   radar shows **heavy** rain **and** no source disagrees → **Confirmed danger**
    (confidence 0.85).
+2b. If it is a **measured danger** (medium or worse) and **the model and
+   the airport each show that same danger on their own** (LUVIA's
+   thresholds applied to each source separately), and they don't disagree
+   on the value behind it → **Confirmed danger** (confidence 0.85). Example: Leh,
+   model -0.2 °C and Leh airport 0.0 °C, both in the cold-wave range: two
+   independent thermometers say the same thing.
 3. If sources **disagree** about something:
    - and the report is medium or worse → **Needs review**,
-   - and the report is low → stays **Unverified**, with the disagreement
-     written in the reasons.
+   - and the report is low → stays **Not confirmed**, with the
+     disagreement written in the reasons.
 4. If at least **two different roles** are present and at least **two
-   checks** agree (and nothing disagrees) → **Corroborated**
+   checks** agree (and nothing disagrees) → **Sources agree**
    (confidence 0.7).
 5. Otherwise → unchanged.
 
@@ -763,14 +803,14 @@ reasons, so comparing them would create false alarms.
 - **Nagpur radar:** no rain echoes near the city.
 - **Checks:** temperature ✓ (0.3 apart), humidity ✓ (5 apart), wind ✓
   (5 apart), rain ✓ (all three dry).
-- **Result:** **Corroborated**, confidence 0.7, reason:
+- **Result:** **Sources agree**, confidence 0.7, reason:
   *"Cross-check: airport VANP, Open-Meteo model, radar Nagpur agree on
   humidity, rain, temperature, wind."*
 
 ### 9.6 A real example of disagreement: Mumbai
 
 - Airport VABB: 30.0 °C. Model: 27.4 °C. Difference 2.6 °C (more than 2.5).
-- Result: stays **Unverified**, reason:
+- Result: stays **Not confirmed**, reason:
   *"Cross-check: sources disagree on temperature, airport VABB 30.0 °C vs
   Open-Meteo model 27.4 °C."*
 - Why that's fine: the airport is near the coast and concrete runways; the
@@ -780,8 +820,25 @@ reasons, so comparing them would create false alarms.
 ### 9.7 What about cities with only the model and the radar?
 
 Then only **one** check is possible (rain or no rain). One check is not
-enough to call it corroborated, so it stays **unverified**, but the reason
-"model and radar agree on rain" is still recorded.
+enough to say "Sources agree", so it stays **Not confirmed**, but the
+reason "model and radar agree on rain" is still recorded.
+
+### 9.8 Checking again on demand, and the human reviewer
+
+- **Automatic:** every new airport or radar report triggers the check above
+  for that reading, so nobody has to press anything.
+- **"Re-check now"** (details panel): fetches **fresh** data from the
+  model, the airport and the radar for that one city, then checks the
+  city's **best-checked reading of the last hour**. It picks the reading
+  with the most sources, then the newest, because airports report only
+  every 30 minutes while the model reports every 15. Takes about 5 seconds.
+- **Reviewer decision:** a person settles a case the machines can't, e.g.
+  a "Needs review" report confirmed by local news. *It really happened* →
+  Verified; *False alarm* → False alarm. The decision, the note and the
+  automatic label it replaced are saved, so *Undo review* brings the
+  automatic label back.
+- Reviewed reports are always kept when old data is cleaned up
+  (section 12).
 
 ---
 
@@ -916,7 +973,7 @@ full in about 2 months. So every night at **3:30 am** a clean-up runs:
 
 - **Important readings are kept for a full year:** any measured danger,
   anything high or critical, anything verified or needing review, and
-  anything someone ran "verification" on. ("Corroborated" readings are
+  anything someone re-checked or reviewed. ("Sources agree" readings are
   everyday readings, so they follow the normal table above.)
 - When keeping "1 per hour", LUVIA keeps the reading with the **most
   sources** (e.g. the one that has airport and radar attached).
@@ -944,7 +1001,7 @@ full in about 2 months. So every night at **3:30 am** a clean-up runs:
   is normal for them.
 - **IMD's own station data** is not yet available (waiting for IMD's
   approval).
-- **"Corroborated" and "Verified" are strong signals, not absolute proof.**
+- **"Sources agree" and "Confirmed danger" are strong signals, not absolute proof.**
   They mean "independent sources agree", which is exactly what a careful
   human would check first.
 - **The 7-day charts depend on Open-Meteo.** If it is down, the panel says
@@ -954,10 +1011,11 @@ full in about 2 months. So every night at **3:30 am** a clean-up runs:
 
 ## 14. Frequently asked questions
 
-**Why do most dots say "Unverified"? Is something broken?**
-No. Most readings are normal weather in cities that have only one or two
-sources. "Unverified" just means "not confirmed by enough independent
-sources". It does not mean "wrong".
+**Why do most dots say "Not confirmed"? Is something broken?**
+No. Most readings are normal weather in cities that have only one source
+at that moment (the model reports every 15 minutes, airports only every
+30). "Not confirmed" just means "not double-checked". It does not mean
+"wrong". Press *Re-check now* to see the newest comparison.
 
 **Why is a dot blue but the city has an IMD yellow warning?**
 Blue means LUVIA's *measurement* is low right now. An IMD yellow *watch*
@@ -976,7 +1034,7 @@ The air-quality model had no data for that spot, so the tab is hidden.
 Today's point includes Open-Meteo's forecast for the rest of the day, and
 the numbers are a model estimate for a roughly 10 km area.
 
-**Why did a city change from Corroborated back to Unverified?**
+**Why did a city change from "Sources agree" back to "Not confirmed"?**
 A new source arrived (e.g. a new airport report) that disagrees. LUVIA
 re-checks every time a new source is attached.
 
@@ -985,9 +1043,10 @@ No. The live weather card sends your location only to Open-Meteo (for the
 weather) and BigDataCloud (for the place name), and only after you allow
 it in your browser. LUVIA's server never receives it.
 
-**What does "Run backend verification" change?**
-It re-runs the same trust check on demand and stores the result. It cannot
-make an event "verified" unless the sources really agree.
+**What does "Re-check now" change?**
+It fetches fresh data from every source for that city, stores it, and runs
+the same trust check. It cannot make a report "verified" unless the
+sources really agree. Only a reviewer can confirm a report by hand.
 
 **Are the Disaster alerts written by LUVIA?**
 No. They are official government alerts from SACHET, shown exactly as
@@ -1024,8 +1083,11 @@ issued.
 | **UTC / Z** | World standard time. India time (IST) = UTC + 5 h 30 min. "15:22Z" = 8:52 pm IST. |
 | **Infrared** | A "heat picture". In weather satellite infrared, cold things (high clouds) look white. |
 | **True colour** | A normal photo, as a human eye would see it. |
-| **Corroborated** | Confirmed by independent sources (for normal readings). |
-| **Verified** | A danger confirmed by two independent sources. |
+| **Sources agree** (corroborated) | A normal reading that 2 or more independent sources agree on. |
+| **Not confirmed** (unverified) | Only one source, or a minor difference between sources. Not wrong. |
+| **False alarm** (rejected) | A reviewer decided the report was not real. |
+| **Confirmed danger** (verified) | A danger confirmed by two independent sources, or by a reviewer. Only for dangers, so it is small on calm days. |
+| **Double-checked** | A place backed by 2 or more independent sources that agree: normal weather or a confirmed danger. The main trust number on the dashboard. |
 | **Needs review** | A human should look at it. |
 | **Credibility / confidence score** | 0 to 1: how sure LUVIA is. |
 | **Humidity** | How much water vapour is in the air, in percent. |
@@ -1056,5 +1118,6 @@ to the right place:
 | Database clean-up (section 12) | `backend/app/services/retention.py` |
 | Main page | `frontend/src/features/live-map/` |
 | Details panel, 7-day charts, evidence | `frontend/src/components/EventDetails.jsx`, `WeatherHistory.jsx` (+ `services/weatherHistoryService.js`), `SourceEvidence.jsx` |
+| "How sure are we?" box, Re-check now, reviewer | `frontend/src/components/VerificationBox.jsx`, `services/verificationService.js` → `backend/app/api/verification.py` (`POST /verify`, `POST /verify/review`), `recheck_city()` in `backend/app/ingestion/live_pipeline.py` |
 | Live weather card | `frontend/src/features/live-map/LiveWeatherCard.jsx` |
 | Chatbot | `Chatbot/` |
