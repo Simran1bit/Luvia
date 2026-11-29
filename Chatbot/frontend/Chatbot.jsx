@@ -3,12 +3,21 @@ import './chatbot.css';
 
 const API = import.meta.env.VITE_LUVIA_CHATBOT_API || '/api/chatbot/chat';
 const starters = [
-  "What's the current weather in Delhi?",
-  "Show recent floods in India",
   "Are there any active warnings in Delhi?",
-  "What is a heatwave?",
-  "Give me the forecast for tomorrow in Mumbai"
+  "Which places are flagged right now?",
+  "Will it rain in Mumbai tomorrow?",
+  "Is Nagpur's reading verified?",
+  "What is a heatwave and how do I stay safe?"
 ];
+
+// Where an answer came from (set by the backend, see Chatbot/backend/assistant.py).
+const PROVENANCE = {
+  database: { label: '✓ From LUVIA database', tone: 'db' },
+  live: { label: '● Live weather · Open-Meteo', tone: 'live' },
+  ai_web: { label: '⚠ Not in LUVIA database · AI web search', tone: 'ai' },
+  ai_general: { label: '⚠ Not in LUVIA database · AI general knowledge', tone: 'ai' },
+  fallback: { label: '✓ From LUVIA database · AI offline', tone: 'db' }
+};
 const POS_KEY = 'luvia-chat-fab-pos';
 const DRAG_THRESHOLD = 6; // px of movement before a press counts as a drag, not a tap
 const EDGE = 10;          // keep the launcher this far from the viewport edges
@@ -127,8 +136,10 @@ export default function Chatbot() {
       setMessages(m => [...m, {
         role: 'assistant',
         text: result.answer,
-        data: result.data,
+        provenance: result.provenance,
+        notice: result.notice,
         sources: result.sources,
+        links: result.links,
         disclaimer: result.disclaimer
       }]);
     } catch (e) {
@@ -188,35 +199,24 @@ export default function Chatbot() {
             <article className={`lc-message ${m.role}`} key={i}>
               <div className="lc-avatar">{m.role === 'user' ? 'You' : '✦'}</div>
               <div className={`lc-bubble ${m.error ? 'lc-error' : ''}`}>
+                {PROVENANCE[m.provenance] && (
+                  <span className={`lc-prov ${PROVENANCE[m.provenance].tone}`}>{PROVENANCE[m.provenance].label}</span>
+                )}
+
                 <div className="lc-text">{m.text}</div>
 
-                {m.data?.records?.length > 0 && (
-                  <div className="lc-records">
-                    <b>{m.data.count ?? m.data.records.length} record(s)</b>
-                    {m.data.records.slice(0, 8).map((r, j) => (
-                      <details key={j}>
-                        <summary>{r.title || r.event_type || r.name || r.event_name || `Record ${j + 1}`}</summary>
-                        <pre>{JSON.stringify(r, null, 2)}</pre>
-                      </details>
+                {m.notice && <p className={`lc-notice ${PROVENANCE[m.provenance]?.tone || ''}`}>{m.notice}</p>}
+
+                {m.links?.length > 0 && (
+                  <div className="lc-links">
+                    <b>Web sources</b>
+                    {m.links.map(l => (
+                      <a key={l.url} href={l.url} target="_blank" rel="noreferrer">{l.title} ↗</a>
                     ))}
                   </div>
                 )}
 
-                {m.data?.current && (
-                  <div className="lc-weather">
-                    <strong>{m.data.current.temperature_2m} °C</strong>
-                    <span>Feels like {m.data.current.apparent_temperature} °C</span>
-                    <span>Humidity {m.data.current.relative_humidity_2m}%</span>
-                    <span>Wind {m.data.current.wind_speed_10m} km/h</span>
-                  </div>
-                )}
-
-                {m.sources?.length > 0 && (
-                  <small className="lc-source">
-                    Source: {m.sources.join(', ')}
-                    {m.data?.checked_at ? ` · Checked ${m.data.checked_at}` : ''}
-                  </small>
-                )}
+                {m.sources?.length > 0 && <small className="lc-source">Source: {m.sources.join(' · ')}</small>}
 
                 {m.disclaimer && <small className="lc-disclaimer">{m.disclaimer}</small>}
               </div>

@@ -442,10 +442,22 @@ by itself.
 
 The round blue button in the corner opens a chat assistant. You can ask
 questions like "What's the weather in Pune?" or "Any warnings in Kerala?".
-It answers from LUVIA's own database and from live Open-Meteo weather. If
-it cannot find the answer there, it uses an AI language model (Llama 3.3,
-through a service called Groq) as a back-up. It is told to say when it does
-not know, rather than make things up.
+It answers in this order:
+
+1. **LUVIA's own database first:** IMD district warnings, NDMA disaster
+   alerts, LUVIA's readings and trust labels, recent hazards, plus live
+   Open-Meteo weather for any place. The AI (a model called GPT-OSS, run by
+   a service called Groq) is only allowed to repeat what these return.
+2. **If the database doesn't have the answer,** the AI searches the
+   internet, and the reply says so clearly: *"Not in LUVIA database · AI
+   web search"*, with links to the pages it used.
+3. **General questions** ("What is a heatwave?") are answered from the AI's
+   own knowledge, labelled *"AI general knowledge"*.
+
+A small coloured label on every answer shows which of these happened:
+green = LUVIA database, blue = live weather, orange = AI. You can ask in
+English, Hindi or Hinglish. If the AI service is down or busy, the chatbot
+still shows LUVIA's data directly.
 
 ### 5.12 The note at the bottom
 

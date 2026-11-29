@@ -1,43 +1,268 @@
+"""LUVIA Assistant: database first, then the AI (with web search) only if needed.
+
+How a question is answered
+--------------------------
+1. Grounded step. The language model gets LUVIA's tools (tools.py): IMD
+   warnings, NDMA disaster alerts, LUVIA's own readings, recent hazards, the
+   LUVIA guide, and live Open-Meteo weather. It must answer ONLY from what the
+   tools return.
+2. If the tools do not hold the answer, the model says NOT_IN_DATABASE and we
+   ask it again WITH web search. The reply is labelled "Not in LUVIA's
+   database - from an AI web search".
+3. General-knowledge questions (definitions, safety advice) are answered by
+   the model directly and labelled "general knowledge from the AI".
+4. If the model cannot be reached at all, a keyword-based fallback still
+   answers from the same database tools, without the AI.
+
+``provenance`` in every reply says which of these happened, so the chat window
+can show the right label. Where the answer came from is decided in code (from
+which tools returned data), not by the model.
+"""
+from __future__ import annotations
+
+import ast
+import json
+import re
+from collections import OrderedDict
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from . import config, llm
 from .intent import parse_intent
-from .data_sources import current_weather, get_events, get_warnings
-from .knowledge import answer_faq, answer_with_llm
+from .knowledge import answer_faq
+from .tools import TOOL_SCHEMAS, run_tool
+
+IST = ZoneInfo("Asia/Kolkata")
+MAX_TOOL_ROUNDS = 4
+HISTORY_TURNS = 4          # messages of earlier conversation sent to the model (small: Groq free tier is 8k tokens/min)
+MAX_SESSIONS = 500
+NOT_FOUND, GENERAL = "NOT_IN_DATABASE", "GENERAL_QUESTION"
+# Hazards LUVIA does not measure itself (they only appear in official alerts).
+UNMEASURED = {"flood", "floods", "cyclone", "landslide", "drought"}
+
+DISCLAIMER = "Weather and warning information can change. Follow official IMD and local-authority advisories."
+NOTICES = {
+    "database": None,
+    "live": None,
+    "ai_web": "Not in LUVIA's database, so this answer comes from an AI web search. Check official sources before acting on it.",
+    "ai_general": "Not from LUVIA's database: general information from the AI model.",
+    "fallback": "The AI assistant is unavailable right now, so this is LUVIA's data shown directly.",
+    "unavailable": None,
+}
+
+STYLE = (
+    "Reply in the user's language (English, Hindi or Hinglish, matching how they write). "
+    "Keep it short and simple: at most about 120 words, plain sentences or '- ' bullet lines. "
+    "No tables, no headings, no bold or other markdown."
+)
+
+GROUNDED_PROMPT = """You are LUVIA Assistant, the helper inside LUVIA, a weather-verification dashboard for India.
+Now: {now} (IST).
+
+Rules:
+1. For anything about weather, temperature, rain, forecasts, IMD warnings, disaster alerts, LUVIA readings, severity, verification status or recent weather events, CALL TOOLS FIRST and answer ONLY from what they return. Never invent numbers, warnings or alerts.
+2. Which tool: IMD warnings -> get_imd_warnings. Official/disaster alerts, floods, cyclones, fires -> get_disaster_alerts. "Any warnings/alerts in X" -> call BOTH. LUVIA's reading, severity, "is it verified" -> get_luvia_readings. Past events LUVIA measured -> get_recent_hazards. Weather now / forecast / will it rain -> get_weather_forecast. How LUVIA works, what a label or colour means -> get_luvia_guide.
+3. If the tool results do not contain what the question asks (place not covered, older history, news, anything outside these tools), reply with exactly {not_found} and nothing else.
+4. If the question needs no data at all (a definition, how weather works, general safety advice), reply with exactly {general} and nothing else.
+5. Say the date/time of the data. For IMD warnings, day 1 = today, day 2 = tomorrow. Mention when IMD shows no warning. "Corroborated" means a routine reading that independent sources agree on; it is NOT the same as "verified" (a confirmed hazard).
+6. {style}"""
+
+WEB_PROMPT = """You answer weather questions about India for users of LUVIA, a weather dashboard, when LUVIA's own database has no answer.
+Now: {now} (IST). Search the web. Prefer official sources (IMD mausam.imd.gov.in, NDMA, state disaster authorities) and recent reports, and say how recent the information is. If you cannot find reliable information, say so plainly.
+{style}"""
+
+GENERAL_PROMPT = """You are LUVIA Assistant, a weather helper for people in India. Answer from general knowledge. For safety questions, give practical steps and tell people to follow IMD and local authorities.
+{style}"""
+
+_CITATION = re.compile(r"【[^】]*】")
+
+
+def _now() -> str:
+    return datetime.now(IST).strftime("%A %d %B %Y, %I:%M %p")
+
+
+_PLAIN = str.maketrans({" ": " ", " ": " ", "‑": "-", "‐": "-"})
+
+
+def _clean(text: str | None) -> str:
+    text = _CITATION.sub("", text or "").translate(_PLAIN)  # the model likes narrow/no-break spaces and hyphens
+    text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)          # drop bold markdown
+    text = re.sub(r"^#{1,6}\s*", "", text, flags=re.M)    # drop headings
+    return re.sub(r"[ \t]+\n", "\n", text).strip()
+
+
+def _web_links(message: dict, limit: int = 4) -> list[dict]:
+    """Titles and URLs of the pages Groq's web search looked at."""
+    links, seen = [], set()
+    for tool in message.get("executed_tools") or []:
+        results = tool.get("search_results")
+        if isinstance(results, str):
+            try:
+                results = ast.literal_eval(results)
+            except (ValueError, SyntaxError):
+                results = None
+        for item in (results or {}).get("results", []) if isinstance(results, dict) else []:
+            url = item.get("url") or ""
+            if not url.startswith("http") or "exa.ai/search" in url or url in seen:
+                continue
+            seen.add(url)
+            title = item.get("title") or ""
+            # Some pages (e.g. PDFs in Indian scripts) come back with garbled titles: show the site instead.
+            if not title or sum("À" <= ch <= "ÿ" for ch in title) > len(title) * 0.2:
+                title = re.sub(r"^https?://(www\.)?", "", url).split("/")[0]
+            links.append({"title": title[:90], "url": url})
+            if len(links) >= limit:
+                return links
+    return links
+
 
 class LuviaAssistant:
-    def __init__(self): self.sessions = {}
-    def reply(self, message: str, session_id: str = "default"):
-        previous = self.sessions.get(session_id, {})
-        parsed = parse_intent(message, previous)
-        if parsed.get("location") or parsed.get("category"):
-            self.sessions[session_id] = {**previous, **{k:v for k,v in parsed.items() if v}}
-        intent, location, category = parsed["intent"], parsed.get("location"), parsed.get("category")
-        if intent in ("weather", "forecast"):
-            if not location: return self._out("Which city or region should I check?", parsed)
-            data = current_weather(location)
-            if data.get("error"): return self._out(data["error"], parsed, data=data)
-            current = data.get("current") or {}; daily = data.get("daily") or {}
-            if intent == "forecast":
-                days = daily.get("time", [])
-                lines = [f"{days[i]}: {daily.get('temperature_2m_min',['?']*len(days))[i]}–{daily.get('temperature_2m_max',['?']*len(days))[i]} °C; max precipitation probability {daily.get('precipitation_probability_max',['?']*len(days))[i]}%" for i in range(min(3,len(days)))]
-                text = f"Forecast for {data['location']} (Open-Meteo):\n" + "\n".join(lines)
-            else:
-                text = (f"Current weather in {data['location']}: {current.get('temperature_2m','?')} °C, feels like {current.get('apparent_temperature','?')} °C, humidity {current.get('relative_humidity_2m','?')}%, wind {current.get('wind_speed_10m','?')} km/h, precipitation {current.get('precipitation','?')} mm.")
-            return self._out(text, parsed, data=data, sources=["Open-Meteo"])
+    def __init__(self):
+        self.sessions: OrderedDict[str, list[dict]] = OrderedDict()
+
+    # ------------------------------------------------------------ public
+    def reply(self, message: str, session_id: str = "default") -> dict:
+        history = self.sessions.get(session_id, [])[-HISTORY_TURNS:]
+        try:
+            result = self._answer(message, history)
+        except llm.LLMUnavailable as exc:
+            result = self._fallback(message, session_id, reason=str(exc))
+        self._remember(session_id, message, result["answer"])
+        return result
+
+    # ------------------------------------------------------------ steps
+    def _answer(self, message: str, history: list[dict]) -> dict:
+        grounded = self._grounded(message, history)
+        if grounded["verdict"] == "answer":
+            return grounded["result"]
+        if grounded["verdict"] == "general":
+            return self._general(message, history)
+        return self._web(message, history, checked=grounded["checked"])
+
+    def _grounded(self, message: str, history: list[dict]) -> dict:
+        system = GROUNDED_PROMPT.format(now=_now(), not_found=NOT_FOUND, general=GENERAL, style=STYLE)
+        messages = [{"role": "system", "content": system}, *history, {"role": "user", "content": message}]
+        calls_made = []   # (tool name, arguments, result)
+
+        content = ""
+        for _ in range(MAX_TOOL_ROUNDS):
+            reply = llm.chat(messages, tools=TOOL_SCHEMAS)
+            tool_calls = reply.get("tool_calls") or []
+            if not tool_calls:
+                content = reply.get("content") or ""
+                break
+            messages.append({"role": "assistant", "content": reply.get("content") or "", "tool_calls": tool_calls})
+            for call in tool_calls:
+                name = call.get("function", {}).get("name", "")
+                try:
+                    args = json.loads(call.get("function", {}).get("arguments") or "{}")
+                except ValueError:
+                    args = {}
+                result = run_tool(name, args if isinstance(args, dict) else {})
+                calls_made.append((name, args, result))
+                messages.append({"role": "tool", "tool_call_id": call.get("id"),
+                                 "content": json.dumps(result, default=str, ensure_ascii=False, separators=(",", ":"))[:6000]})
+        else:  # still asking for tools after MAX_TOOL_ROUNDS: make it answer with what it has
+            content = llm.chat(messages).get("content") or ""
+
+        checked = sorted({name for name, _, _ in calls_made})
+        found = [r for _, _, r in calls_made if r.get("found")]
+        if NOT_FOUND in content:
+            return {"verdict": "not_found", "checked": checked}
+        if GENERAL in content:
+            return {"verdict": "general" if not calls_made else "not_found", "checked": checked}
+        if not calls_made and content.strip():
+            # Answered without looking anything up: not from LUVIA's data, so label it as the AI's own.
+            return {"verdict": "answer", "result": self._out(_clean(content), "ai_general", [], [])}
+        if not found:
+            return {"verdict": "not_found", "checked": checked}
+
+        sources = list(dict.fromkeys(r["source"] for r in found if r.get("source")))
+        provenance = "live" if all(s.startswith("Open-Meteo") for s in sources) else "database"
+        return {"verdict": "answer", "result": self._out(_clean(content), provenance, sources, checked)}
+
+    def _web(self, message: str, history: list[dict], checked: list[str]) -> dict:
+        if not config.WEB_SEARCH:
+            return self._general(message, history, notice_key="ai_general")
+        system = WEB_PROMPT.format(now=_now(), style=STYLE)
+        try:
+            reply = llm.chat([{"role": "system", "content": system}, *history, {"role": "user", "content": message}],
+                             tools=[{"type": "browser_search"}])
+        except llm.LLMUnavailable:
+            return self._general(message, history)
+        answer = _clean(reply.get("content"))
+        if not answer:
+            return self._general(message, history)
+        result = self._out(answer, "ai_web", ["AI web search (Groq)"], checked)
+        result["links"] = _web_links(reply)
+        return result
+
+    def _general(self, message: str, history: list[dict], notice_key: str = "ai_general") -> dict:
+        system = GENERAL_PROMPT.format(style=STYLE)
+        reply = llm.chat([{"role": "system", "content": system}, *history, {"role": "user", "content": message}])
+        return self._out(_clean(reply.get("content")) or answer_faq(message), notice_key, ["AI model (general knowledge)"], [])
+
+    # ------------------------------------------------------------ no-AI fallback
+    def _fallback(self, message: str, session_id: str, reason: str) -> dict:
+        """Answer straight from the database tools when the language model is unavailable."""
+        parsed = parse_intent(message)
+        intent, place = parsed["intent"], parsed.get("location")
+        lines, sources, tools = [], [], []
+
+        def use(name, **args):
+            result = run_tool(name, args)
+            tools.append(name)
+            if result.get("found") and result.get("source"):
+                sources.append(result["source"])
+            return result
+
         if intent == "warnings":
-            result = get_warnings(location)
-            if result.get("error"):
-                text, used_llm = answer_with_llm(message)
-                return self._out(text, parsed, data=result, sources=["Groq"] if used_llm else [])
-            elif result["records"]: text = f"Found {len(result['records'])} matching warning record(s) in {result['source']}. Review their status, validity period and official bulletin before acting."
-            else: text = f"No matching records were returned by {result['source']}. This only describes the records checked; confirm current advisories with IMD."
-            return self._out(text, parsed, data=result, sources=[result.get("source", "LUVIA warnings")])
-        if intent in ("events", "event_detail", "analytics"):
-            result = get_events(location, category)
-            if result.get("error"):
-                text, used_llm = answer_with_llm(message)
-                return self._out(text, parsed, data=result, sources=["Groq"] if used_llm else [])
-            elif result["records"]: text = f"Retrieved {len(result['records'])} matching event record(s) from {result['source']}. The records below retain their stored verification and severity fields."
-            else: text = f"No matching records were found in the retrieved sample from {result['source']}. This is not proof that no such events occurred."
-            return self._out(text, parsed, data=result, sources=[result.get("source", "LUVIA database")])
-        return self._out(answer_faq(message), parsed)
-    def _out(self, answer, parsed, data=None, sources=None):
-        return {"answer": answer, "intent": parsed.get("intent"), "location": parsed.get("location"), "category": parsed.get("category"), "data": data, "sources": sources or [], "disclaimer": "Weather and warning information can change. Follow official IMD and local-authority advisories."}
+            imd = use("get_imd_warnings", place=place)
+            for d in (imd.get("districts") or [])[:6]:
+                lines.append(f"- IMD {d['district']}: {'; '.join(d['warnings'])}")
+            for d in (imd.get("examples") or [])[:6]:
+                lines.append(f"- IMD {d['district']} today: {d['today']['level']} ({', '.join(d['today']['warnings'])})")
+            alerts = use("get_disaster_alerts", place=place)
+            for a in (alerts.get("matching_alerts") or [])[:4]:
+                lines.append(f"- Alert: {a['event']} ({a['severity']}) in {a['area']}, until {a['valid_until'] or 'not stated'}")
+            if alerts.get("found") and not alerts.get("matching_alerts"):
+                lines.append(f"- No active NDMA disaster alert for {place or 'India'}.")
+        elif intent in ("weather", "forecast") and place:
+            wx = use("get_weather_forecast", place=place, days=3)
+            cur = wx.get("current") or {}
+            if wx.get("found"):
+                lines.append(f"{wx['place']}: {cur.get('temperature_2m')} °C, humidity {cur.get('relative_humidity_2m')}%, "
+                             f"wind {cur.get('wind_speed_10m')} km/h, rain {cur.get('precipitation')} mm now.")
+                daily = wx.get("daily") or {}
+                for i, day in enumerate((daily.get("time") or [])[:3]):
+                    lines.append(f"- {day}: {daily['temperature_2m_min'][i]}–{daily['temperature_2m_max'][i]} °C, "
+                                 f"rain chance {daily['precipitation_probability_max'][i]}%")
+        elif intent in ("events", "analytics", "event_detail") and parsed.get("category") not in UNMEASURED:
+            hz = use("get_recent_hazards", place=place, days=7)
+            for h in (hz.get("hazards") or [])[:8]:
+                lines.append(f"- {h['city']}: {h['hazard']} ({h['worst_severity']}), last seen {h['last_seen']}")
+            if not lines:
+                lines.append(hz.get("note") or "No matching events.")
+        if not lines:
+            return self._out(answer_faq(message), "fallback", [], tools, notice=f"{NOTICES['fallback']} ({reason})")
+        return self._out("\n".join(lines), "fallback", list(dict.fromkeys(sources)), tools,
+                         notice=f"{NOTICES['fallback']} ({reason})")
+
+    # ------------------------------------------------------------ helpers
+    def _out(self, answer, provenance, sources, tools, notice=None):
+        return {
+            "answer": answer,
+            "provenance": provenance,
+            "notice": notice if notice is not None else NOTICES.get(provenance),
+            "sources": sources,
+            "tools_used": tools,
+            "links": [],
+            "disclaimer": DISCLAIMER,
+        }
+
+    def _remember(self, session_id: str, question: str, answer: str) -> None:
+        turns = self.sessions.pop(session_id, [])
+        turns += [{"role": "user", "content": question}, {"role": "assistant", "content": answer}]
+        self.sessions[session_id] = turns[-HISTORY_TURNS * 2:]
+        while len(self.sessions) > MAX_SESSIONS:
+            self.sessions.popitem(last=False)

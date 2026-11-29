@@ -5,6 +5,97 @@ Newest entries first. Each entry says **what** changed, **why**, and **where in 
 
 ---
 
+## 2026-11-29 — Chatbot rebuilt: LUVIA's database first, AI web search only when needed
+
+### In simple words
+
+**What was the problem?**
+
+The "Ask LUVIA" chatbot failed on almost every question. For example, "Are there any active warnings in Delhi?" got the reply *"I couldn't retrieve the LUVIA records or generate an answer (HTTPError)"*. There were three reasons:
+
+1. **The AI model it used no longer exists.** The AI service (Groq) retired the "Llama 3.3" model, so every AI request was refused.
+2. **It looked in the wrong place.** The chatbot was a separate package that *guessed* table names such as `imd_warnings` or `alerts`. LUVIA's real tables have different names (`imd_district_warnings`, `official_alerts`), so it never found the warnings, and every warning question fell through to the broken AI.
+3. **It showed raw data,** such as lists of database records in computer format, and never said where an answer came from.
+
+**How we fixed it**
+
+1. **New AI model:** `openai/gpt-oss-120b` on Groq. It can use "tools" (look things up) and can **search the internet**.
+2. **The AI got proper tools to look things up in LUVIA's database:**
+   - official IMD warnings for a place
+   - NDMA disaster alerts
+   - LUVIA's own latest reading for a city (with its trust label)
+   - hazards LUVIA measured recently
+   - how LUVIA works
+   - live weather and forecast for any place (Open-Meteo)
+3. **A fixed order for answering:**
+   - **First, LUVIA's database.** The AI may only repeat what the tools found.
+   - **If the database doesn't have it,** the AI **searches the internet**, and the reply says clearly: *"Not in LUVIA database · AI web search"*, with links to the pages it used.
+   - **General questions** ("What is a heatwave?") are answered from the AI's own knowledge, with a label saying so.
+4. **If the AI is down or busy,** the chatbot still answers straight from the database, without the AI.
+
+**How it works now**
+
+- Every answer has a small coloured label:
+  - **green**: "From LUVIA database"
+  - **blue**: "Live weather · Open-Meteo"
+  - **orange**: "Not in LUVIA database · AI web search / AI general knowledge"
+- You can ask in **English, Hindi or Hinglish**. It replies in the same language.
+- Answers are short and simple, with no tables or raw data.
+- It remembers the last few messages, so "And tomorrow?" works as a follow-up.
+
+**Real answers from testing (29 Nov):**
+
+| Question | Label | Answer (short) |
+|---|---|---|
+| Are there any active warnings in Delhi? | database | No IMD warning for any Delhi district today or the next 4 days |
+| Kerala mein koi alert hai kya? | database | Yellow thunderstorm watch for Ernakulam, Kozhikode, Thiruvananthapuram; no NDMA alert (answered in Hinglish) |
+| Is Nagpur's reading verified? | database | "Corroborated (not verified)", with the 25.7 °C reading and its time |
+| Will it rain in Mumbai tomorrow? | live | No rain expected, 0 % chance |
+| What happened with cyclone Michaung in 2023? | AI web search | Summary with links to NDRF, Reuters, NASA and The Hindu |
+| What is a heatwave and how do I stay safe? | AI general knowledge | Definition and safety steps |
+
+**One limit to know about:** Groq's free plan allows about 8,000 "tokens" per minute, which is roughly 3–4 questions a minute on the main model. When that runs out, the chatbot switches to a smaller model (`gpt-oss-20b`), and after that to showing database results without the AI. A paid Groq plan removes this limit.
+
+### Technical details
+
+- **Cause of the "HTTPError":** `POST /openai/v1/chat/completions` returned `404 model_not_found` for `llama-3.3-70b-versatile`. The models available to this key are `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b` and others.
+- **New files:**
+  - `Chatbot/backend/tools.py`: 6 read-only tools.
+    - They use `backend.app.database.engine` (fixing the old one-engine-per-request issue) and `services/imd_matching.py` for district matching and the inverted IMD colours.
+    - Each returns `{"found", "source", ...}`.
+    - IMD results list only the days that have a warning, to keep the model's input small.
+  - `Chatbot/backend/llm.py`: Groq client.
+    - On `429` it retries on `GROQ_FALLBACK_MODEL`, then once more after the suggested wait if it is ≤ `LUVIA_CHAT_MAX_RATE_WAIT` seconds.
+    - Error messages shown to users never include account details.
+- **Rewritten:** `Chatbot/backend/assistant.py`.
+  - **Grounded step:** a tool-calling loop (max 4 rounds).
+  - **Model verdicts:** the model answers `NOT_IN_DATABASE` or `GENERAL_QUESTION` when the tools can't answer.
+  - **Web step:** `tools=[{"type": "browser_search"}]`. Citation markers `【…】` are stripped, and up to 4 page links are taken from `executed_tools[].search_results`.
+  - **`provenance` is decided in code:** `database` / `live` only when a tool returned `found: true`. An answer the model gives without calling any tool is labelled `ai_general`.
+  - **Response fields:** `answer`, `provenance`, `notice`, `sources`, `links`, `tools_used`, `disclaimer`.
+- **Removed:** `Chatbot/backend/data_sources.py` (table-name guessing, `SELECT * … LIMIT 100` with no ordering, a new engine per request).
+- **Updated:**
+  - `intent.py`: knows all 58 cities and their states; "what is…" questions are no longer routed to the events lookup.
+  - `knowledge.py`: FAQ only, now with LUVIA's real severity and verification rules.
+  - `config.py`: new settings.
+- **Frontend (`Chatbot/frontend/Chatbot.jsx`, `chatbot.css`):**
+  - provenance label, notice box and "Web sources" links
+  - the raw JSON record dump and the old weather block are removed
+  - new starter questions
+- **Tests:** `Chatbot/tests/test_assistant.py` rewritten with 11 offline tests (fake AI and fake tools). They cover:
+  - database and live labels
+  - the web fallback, including when tools find nothing but the model answers anyway
+  - general questions
+  - the no-AI fallback
+  - conversation memory
+  - the Groq client: model and key are sent, model switch on rate limit, missing key
+
+  Total: 68 offline tests pass.
+- **Config:** `GROQ_MODEL` (default `openai/gpt-oss-120b`), `GROQ_FALLBACK_MODEL`, `LUVIA_CHAT_WEB_SEARCH`, `LUVIA_CHAT_LLM_TIMEOUT` and `LUVIA_CHAT_MAX_RATE_WAIT`, in `.env.example` and `Chatbot/.env.example`. The old `LUVIA_CHAT_EVENT_TABLE` / `LUVIA_CHAT_WARNING_TABLE` are no longer used.
+- **Docs:** `Chatbot/README.md` rewritten; `docs/HOW_LUVIA_WORKS.md` section 5.11 updated.
+
+---
+
 ## 2026-11-29 — Page scrolls as one again; the details panel is never cut off
 
 ### In simple words

@@ -37,7 +37,7 @@ const WX_WORDS = {
 };
 
 /** "-SHRA BR" -> "Light showers rain, mist" (good enough to read; the raw code is kept below). */
-function decodeWx(wx) {
+export function decodeWx(wx) {
   if (!wx) return 'No significant weather reported';
   return wx.split(/\s+/).map((group) => {
     let g = group;
@@ -51,7 +51,7 @@ function decodeWx(wx) {
     .replace(/^./, (c) => c.toUpperCase());
 }
 
-function visibilityText(mi) {
+export function visibilityText(mi) {
   if (mi === null || mi === undefined) return null;
   if (String(mi).includes('+')) return `${Math.round(parseFloat(mi) * 1.609)}+ km`;
   const n = num(mi);
