@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Search, RefreshCw, X, SlidersHorizontal, CloudRain, CircleHelp, ExternalLink, DatabaseZap } from 'lucide-react';
+import { RefreshCw, X, SlidersHorizontal, CloudRain, CircleHelp, ExternalLink, DatabaseZap } from 'lucide-react';
 
 import StatCard from '../../components/StatCard';
 import IndiaMap from '../../components/IndiaMap';
@@ -8,6 +8,7 @@ import EventList from '../../components/EventList';
 import StateTreemap from '../../components/StateTreemap';
 import OfficialAlertsPanel from './OfficialAlertsPanel';
 import LiveWeatherCard from './LiveWeatherCard';
+import CitySearch from './CitySearch';
 import { groupByLocation } from '../../services/eventGrouping';
 import { LIVE_WINDOW_HOURS } from '../../constants/config';
 import { isPriority, needsReview, isVerified, isCorroborated, normalizeSeverity, severityRank, normalizeVerification, VERIFICATION } from '../../constants/severity';
@@ -39,12 +40,16 @@ export default function LiveMapPage({
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
+    // A full city name (e.g. picked from the drop-down) shows only that city,
+    // so "Patna" does not also match "Visakhapatnam".
+    const exactCity = q && events.some((e) => String(e.city || '').toLowerCase() === q);
     return events.filter((e) => {
       if (range !== 'all') {
         const age = (Date.now() - new Date(e.timestamp).getTime()) / 3600000;
         if (e.timestamp && Number.isFinite(age) && age > Number(range)) return false;
       }
-      if (q && !`${e.city || ''} ${e.state || ''} ${e.event_type || ''} ${e.title || ''}`.toLowerCase().includes(q)) return false;
+      if (exactCity && String(e.city || '').toLowerCase() !== q) return false;
+      if (q && !exactCity && !`${e.city || ''} ${e.state || ''} ${e.event_type || ''} ${e.title || ''}`.toLowerCase().includes(q)) return false;
       if (type !== ALL_TYPES && e.event_type !== type) return false;
       if (status !== ALL_STATUSES && normalizeVerification(e.verification_status) !== status) return false;
       if (severity !== 'all' && normalizeSeverity(e.severity) !== severity) return false;
@@ -97,6 +102,20 @@ export default function LiveMapPage({
     setSearch(''); setType(ALL_TYPES); setStatus(ALL_STATUSES); setSeverity('all'); setRange('all'); setStateFilter(null);
   };
 
+  // Every place with readings, for the city drop-down (its most important reading).
+  const places = useMemo(() => {
+    const seen = new Map();
+    groupByLocation(events).forEach((g) => {
+      const key = String(g.top.city || '').trim().toLowerCase();
+      if (key && !seen.has(key)) seen.set(key, g.top);
+    });
+    return [...seen.values()];
+  }, [events]);
+  const pickPlace = (place) => {
+    setSearch(place.city);
+    setSelected(place);
+  };
+
   const selectedLive = selected ? filtered.find((e) => e.id === selected.id) || null : null;
 
   // The list sits below the details panel, so after picking a row, bring the
@@ -117,12 +136,44 @@ export default function LiveMapPage({
     <div className="page-stack">
       <LiveWeatherCard imd={imd} />
 
+      {/* Official IMD summary: one compact line under the weather card. */}
+      <div className="imd-strip">
+        <CloudRain size={16} />
+        <strong>Official IMD district warnings today</strong>
+        {imd?.loading
+          ? <span>Fetching official warning data…</span>
+          : imd?.error
+            ? <span>Warning feed unavailable: {imd.error}</span>
+            : (
+              <span className="imd-strip-counts">
+                <b className="red">{imdSummary.red} red</b>
+                <b className="orange">{imdSummary.orange} orange</b>
+                <b className="yellow">{imdSummary.yellow} yellow</b>
+                <span className="imd-strip-muted">of {imd?.warnings?.length ?? 0} districts{imd?.updatedAt ? ` · retrieved ${imd.updatedAt.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}` : ''}</span>
+              </span>
+            )}
+        <a href="https://mausam.imd.gov.in/responsive/districtWiseWarningGIS.php" target="_blank" rel="noreferrer">
+          IMD source <ExternalLink size={13} />
+        </a>
+      </div>
+
+      <div className="stats-grid">
+        <StatCard
+          label={mode === 'demo' ? 'Weather readings' : `Weather readings (${LIVE_WINDOW_HOURS} h)`}
+          value={totals.observations}
+          tone="blue"
+          sub={mode === 'demo'
+            ? 'Synthetic demo records'
+            : `From ${totals.places} places · every place reports every 15 min, so each one is counted many times`}
+        />
+        <StatCard label="High priority" value={highValue} tone="red" sub={highSub} />
+        <StatCard label="Needs review" value={totals.review} tone="amber" sub="High-severity or awaiting assessment" />
+        <StatCard label="Verified" value={totals.verified} tone="green" sub={`Hazards confirmed by IMD or radar · ${totals.corroborated} readings corroborated by independent sources`} />
+      </div>
+
+      {/* Search and filters sit right above the map and list they control. */}
       <div className="filter-toolbar">
-        <label className="search-box">
-          <Search size={17} />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search state, city or event…" />
-          <kbd>⌕</kbd>
-        </label>
+        <CitySearch places={places} value={search} onChange={setSearch} onPick={pickPlace} />
 
         <select value={range} onChange={(e) => setRange(e.target.value)} aria-label="Time range">
           <option value="1">Last hour</option>
@@ -203,40 +254,6 @@ export default function LiveMapPage({
           </span>
         </div>
       )} */}
-
-      <div className="method-note imd-note">
-        <CloudRain size={17} />
-        <div className="imd-note-body">
-          <strong>Official IMD district warnings</strong>
-          <p>
-            {imd?.loading
-              ? 'Fetching official warning data…'
-              : imd?.error
-                ? `Warning feed unavailable: ${imd.error}`
-                : `${imd?.warnings?.length ?? 0} district records · ${imdSummary.orange} orange · ${imdSummary.red} red · ${imdSummary.yellow} yellow today (Day 1)`}
-          </p>
-          {imd?.updatedAt && (
-            <p>Retrieved at {imd.updatedAt.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}. Counts cover today's (Day 1) forecast only.</p>
-          )}
-          <a href="https://mausam.imd.gov.in/responsive/districtWiseWarningGIS.php" target="_blank" rel="noreferrer">
-            View official IMD source <ExternalLink size={13} />
-          </a>
-        </div>
-      </div>
-
-      <div className="stats-grid">
-        <StatCard
-          label={mode === 'demo' ? 'Weather readings' : `Weather readings (${LIVE_WINDOW_HOURS} h)`}
-          value={totals.observations}
-          tone="blue"
-          sub={mode === 'demo'
-            ? 'Synthetic demo records'
-            : `From ${totals.places} places · every place reports every 15 min, so each one is counted many times`}
-        />
-        <StatCard label="High priority" value={highValue} tone="red" sub={highSub} />
-        <StatCard label="Needs review" value={totals.review} tone="amber" sub="High-severity or awaiting assessment" />
-        <StatCard label="Verified" value={totals.verified} tone="green" sub={`Hazards confirmed by IMD or radar · ${totals.corroborated} readings corroborated by independent sources`} />
-      </div>
 
       <div className="main-dashboard-grid">
         <div className="map-column">

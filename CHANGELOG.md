@@ -5,6 +5,37 @@ Newest entries first. Each entry says **what** changed, **why**, and **where in 
 
 ---
 
+## 2026-11-29 — Live Map: city drop-down search moved next to the map; IMD note made one line
+
+### In simple words
+
+**What was the problem?** The search and filter bar sat right under the Live weather card, far from the map it controls, so it looked random and out of place. You also had to know a city's exact name to search for it. Below it, the IMD warnings note took up a large box of its own.
+
+**How we fixed it:**
+- The **search and filter bar now sits directly above the map**, under the four number cards, so it's clear it controls the map and lists.
+- The search box became a **"Find a city" drop-down** listing every place LUVIA has data for (58 cities).
+- The IMD warnings note became **one compact line** under the weather card, with coloured red / orange / yellow counts.
+
+**How it works now:**
+- Click the search box and all cities appear, A–Z. Each has a coloured dot for its severity and a Medium/High tag when it needs attention.
+- Type to narrow the list. Arrow keys and Enter work.
+- Picking a city flies the map there, opens its details, and shows only that city. "Patna" no longer also matches "Visakhapatnam".
+- Typing a state or event type ("Kerala", "fog") still filters as before. **×** clears it.
+
+### Technical details
+
+- **New `frontend/src/features/live-map/CitySearch.jsx`:**
+  - a combobox with ARIA roles and keyboard navigation; it closes on an outside click
+  - the options come from `groupByLocation(events)`, one per city name, using the top reading
+- **`LiveMapPage.jsx`:**
+  - new order: weather card → `.imd-strip` → stat cards → filter toolbar → status row → map grid
+  - new `places` memo and `pickPlace` (sets the search to the city and selects its incident)
+  - `filtered` uses an exact city match when the search equals a known city name
+- **`styles/risk-additions.css`:** new `.imd-strip*` and `.city-search*` styles. The list has `z-index` 1200 so it sits above Leaflet.
+- **`docs/HOW_LUVIA_WORKS.md`:** sections 5.3–5.5 rewritten.
+
+---
+
 ## 2026-11-29 — Incident panel: radar/satellite pictures replaced by "Last 7 days" charts
 
 ### In simple words

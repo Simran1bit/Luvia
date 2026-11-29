@@ -335,11 +335,29 @@ The first box you see.
   search (place names), BigDataCloud (your location's name). It does *not*
   go through the LUVIA server, and your location is not stored by LUVIA.
 
-### 5.3 The filter bar
+### 5.3 Official IMD district warnings strip
 
-A row of controls to narrow down what you see on the map and lists:
+One line under the Live weather card that summarises today's IMD warnings,
+for example: *"Official IMD district warnings today · 3 red · 13 orange
+· 150 yellow of 756 districts · retrieved 8:36 pm · IMD source"*. "Today"
+means IMD's Day 1 forecast (IMD also forecasts days 2–5). The link opens
+IMD's official warning map.
 
-- **Search box:** type a state, city or event type.
+### 5.4 Search and filter bar (just above the map)
+
+It sits below the four number cards (5.6), directly above the map and
+lists, because it controls them:
+
+- **Find a city:** click the box (or the little arrow) to open a drop-down
+  of **every place LUVIA has readings for**, in A–Z order. Each place has a
+  coloured dot for its severity and a Medium/High tag when it needs
+  attention. Typing narrows the list, and you can use the arrow keys and
+  Enter.
+  - **Picking a city:** the map flies to it, its details open on the right,
+    and the map and lists show only that city.
+  - **Typing other text** (a state or an event type, like "Kerala" or
+    "fog") filters everything that matches.
+  - **×** clears it.
 - **Time range:** last hour / 6 hours / 24 hours / 7 days / all.
 - **Event type:** e.g. "weather observation", "heavy rainfall",
   "thunderstorm", "cold wave".
@@ -351,21 +369,14 @@ A row of controls to narrow down what you see on the map and lists:
 - **Refresh:** fetch the newest data immediately.
 - **Clear:** remove all filters.
 
-### 5.4 The status line
+### 5.5 The status line
 
-A thin line that says, for example:
+A thin line under the filter bar that says, for example:
 *"CONNECTED DATA · 1605 weather readings from 77 places · 1605 shown of 1605 loaded readings · Last update: 9:15 pm"*.
 
 - **CONNECTED DATA** (green) = real data from the server.
   **DEMO DATA** (yellow) = made-up example data (only used for testing).
 - "shown of loaded" = how many pass your filters.
-
-### 5.5 Official IMD district warnings note
-
-A small box that summarises today's IMD warnings, for example:
-*"756 district records · 12 orange · 3 red · 40 yellow today (Day 1)"*.
-"Day 1" means *today's* forecast (IMD also forecasts days 2–5).
-There is a link to IMD's official warning map.
 
 ### 5.6 The four number cards
 
