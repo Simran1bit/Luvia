@@ -1,211 +1,244 @@
-# LUVIA — Multi-Source Weather Intelligence
+# LUVIA — Multi-Source Weather Intelligence for India
 
-> From fragmented weather reports to evidence-backed weather-event intelligence.
+> Live weather for 58 Indian cities, checked against independent sources, so you can see **what is happening**, **how serious it is**, and **how sure we are**.
 
-LUVIA is a weather intelligence and verification platform designed to combine public incident reports with meteorological observations, identify related reports, group them into geospatial events, and assess how strongly each event is supported by independent evidence.
+LUVIA collects weather information from several trusted organisations every few minutes. It compares them with each other and decides how serious each situation is using official IMD limits. Everything is shown on one dashboard: a live map, incident list, charts, official warnings and an AI assistant.
 
-Weather information can arrive from weather stations, reanalysis datasets, public reports, and incident posts. These sources differ in format, timing, location precision, and reliability. LUVIA aims to bring these inputs into a unified pipeline so that analysts can inspect weather events alongside their supporting evidence.
+Its main idea: **one source alone is not proof.** Like a journalist who wants two independent witnesses, LUVIA shows a danger as *confirmed* only when two independent sources agree.
 
-## Why LUVIA?
+![LUVIA architecture demo](luvia-architecture-demo.gif)
 
-Traditional weather views are useful for forecasts and observations, but public incident reports can add context about what people are experiencing on the ground. Those reports may also be noisy, duplicated, vague, or unverified.
+---
 
-LUVIA focuses on connecting the two: **public reports + meteorological context + transparent verification**.
+## Features
 
-## Core workflow
+### Live Map (main page)
+- **Live weather card** for your location or any searched place: current conditions, hourly forecast and today's IMD warning.
+- **Official IMD district warnings**: one line with today's red / orange / yellow counts across India.
+- **Five dashboard cards**: Weather readings · High priority · Needs review · **Double-checked** (e.g. *32 of 58* places where sources agree) · **Confirmed dangers** (e.g. *Leh · cold, Amritsar · fog*). Each card shows one short line, and an **ⓘ** button explains it.
+- **City search with a drop-down** of every place LUVIA covers. Picking a city flies the map there and opens its details. Filters cover time range, event type, trust status and severity.
+- **India live map** (Leaflet): one dot per place, coloured by severity, with a ring showing its trust status.
+- **State activity** tiles, **Disaster alerts** (official NDMA SACHET alerts) and a **Recent incidents** list (one row per place, most important first, with its source count).
+- **Incident details panel**:
+  - **"Last 7 days" charts** with four tabs: Temperature · Rainfall · Air quality (CPCB AQI) · Wind gusts. Smooth line charts with LUVIA's hazard limits drawn as dashed lines.
+  - **Why this is flagged**: every reason in plain words.
+  - **"How sure are we?"**: the trust label, the sources behind it (*Airport · Model · Radar*), a **Re-check now** button that fetches fresh data from every source and compares them again, and a **Reviewer decision** (*It really happened* / *False alarm*, with a note).
+  - City air quality, and the evidence from each source side by side.
 
-1. **Ingest** — load weather observations and public incident reports from supported datasets, APIs, or adapters.
-2. **Normalize** — validate fields and standardize timestamps, event labels, and location information.
-3. **Classify** — identify weather-related reports and categorize events such as heavy rainfall, flooding, storms, or strong winds.
-4. **Find related reports** — use text embeddings and similarity measures to identify duplicates or semantically related reports.
-5. **Cluster geographically** — group related reports by spatial proximity to build localized event clusters.
-6. **Verify with evidence** — compare event reports against available meteorological context and calculate an explainable confidence score.
-7. **Explore and explain** — expose structured events through APIs and, as the application layer develops, an interactive dashboard and evidence-grounded assistant.
+### Analytics
+Seven charts, each answering one question with a one-line takeaway:
+- Flagged places over time
+- How serious is it right now
+- Can we trust the readings
+- Which hazards were measured (including air pollution)
+- Which states had trouble
+- Today's IMD warnings
+- IMD's 5-day trend
+
+"How to read this chart" and "See the numbers" open on demand.
+
+### Verification console
+Readings that need review, confirmed dangers, readings **reviewed by a person**, and all records, each with the sources that back it.
+
+### Ask LUVIA (chatbot)
+- **Answers from LUVIA's database first** (IMD warnings, SACHET alerts, latest readings, measured hazards, air quality, live forecast).
+- **Uses an AI with web search only when the database can't answer**, and every answer is labelled with where it came from.
+- **A guardrail keeps it to weather and climate questions.** Runs on Groq (`openai/gpt-oss-120b`, falling back to `openai/gpt-oss-20b`).
+
+---
+
+## Where the data comes from
+
+| Source | What it gives | Kind | How often |
+|---|---|---|---|
+| **Open-Meteo** | Current weather for 58 cities | Weather model (estimate) | every 15 min |
+| **METAR** (aviationweather.gov) | Airport instruments: temperature, humidity, wind, visibility/fog. 51 of 58 cities have an airport within ~45 km | Real instruments | every 15 min |
+| **IMD Doppler radar** | Rain near the city, read from IMD's radar images | Real instrument | every 15 min |
+| **IMD district warnings** | Official colour warnings for ~750 districts, today + 4 days | Official forecast | every 30 min |
+| **NDMA SACHET** | Official disaster alerts (CAP) | Official alerts | every 10 min |
+| **Open-Meteo Air Quality (CAMS)** | PM2.5, PM10, NO₂, SO₂, O₃, CO → India's **CPCB AQI** | Model (estimate) | every 60 min |
+| **Open-Meteo history** | Last 7 days per place, for the charts | Model (estimate) | when an incident is opened |
+
+All sources are free and need no API key, apart from the chatbot's Groq key.
+
+---
+
+## How LUVIA decides
+
+**Severity** uses official limits, for example:
+- heavy rain ≥ 64.5 mm in 24 h
+- heat wave ≥ 40 °C
+- cold ≤ 4 °C
+- strong wind ≥ 62 km/h
+- fog ≤ 500 m visibility (from airports)
+
+An IMD orange or red warning for the district raises a place to high.
+
+**Trust:** every reading is compared across independent sources (model vs airport vs radar: temperature, humidity, wind, rain or no rain).
+
+| Label | Meaning |
+|---|---|
+| **Confirmed danger** | A real danger confirmed by **two independent sources** (IMD warning + measurement, radar + measured rain, or the model and an airport both measuring it), or by a reviewer |
+| **Sources agree** | Normal weather that 2 or more independent sources agree on |
+| **Needs review** | Something serious that isn't confirmed yet, or sources that disagree |
+| **Not confirmed** | Only one source, or a minor difference. Not wrong, just not double-checked |
+| **False alarm** | A reviewer marked it as not real (automatic checks never override a reviewer) |
+
+The full explanation, with real examples, is in **[docs/HOW_LUVIA_WORKS.md](docs/HOW_LUVIA_WORKS.md)**.
+
+---
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    A["Data Sources<br/>CSV / Public APIs / Datasets"] --> B["Ingestion Adapters"]
-    B --> C["Validation & Normalization"]
-    C --> D[("PostgreSQL + PostGIS")]
-    D --> E["NLP Classification"]
-    E --> F["Embedding Similarity"]
-    F --> G["Geospatial Clustering"]
-    G --> H["Evidence Verification"]
-    H --> I["Confidence Score + Event Status"]
-    I --> J["FastAPI"]
-    J --> K["Dashboard / Map / Analytics"]
-    J --> L["Evidence-Grounded Assistant (planned)"]
+    subgraph Sources
+      OM[Open-Meteo] --- MT[METAR airports] --- RD[IMD radar]
+      IW[IMD warnings] --- SA[NDMA SACHET] --- AQ[Air quality CAMS]
+    end
+    Sources --> SCH["Scheduler (APScheduler)<br/>ingestion adapters"]
+    SCH --> SEV["Severity<br/>(IMD limits)"]
+    SEV --> COR["Cross-check<br/>(independent sources)"]
+    COR --> DB[("PostgreSQL + PostGIS<br/>(Neon)")]
+    DB --> API["FastAPI"]
+    API --> UI["React dashboard<br/>Map · Analytics · Verification"]
+    API --> BOT["Ask LUVIA chatbot<br/>DB tools → Groq LLM"]
+    UI -. "Re-check now / reviewer" .-> API
 ```
 
-The diagram represents the intended end-to-end system. Individual components may be at different stages of implementation; see **Project status** below.
+- The **backend** runs the ingestion jobs in the background while the API is up. It is fine for it to run only some of the time: the charts mark the gaps.
+- A **nightly retention job** (03:30 IST) thins old routine readings and keeps important ones for a year.
 
-### Animated architecture demo
-
-![LUVIA architecture demo](luvia-architecture-demo.gif)
-
-
-## Technology stack
+## Technology
 
 | Area | Technologies |
 |---|---|
-| Language and data processing | Python, Pandas |
-| API backend | FastAPI, Uvicorn |
-| Database | PostgreSQL, PostGIS |
-| Ingestion | CSV adapter, mock/synthetic data, additional adapters as developed |
-| NLP and similarity | Sentence Transformers, embeddings, cosine similarity |
-| Geospatial analysis | PostGIS and geospatial clustering components |
-| Development workflow | VS Code, Git, GitHub, `uv` |
+| Backend | Python 3.14, FastAPI, Uvicorn, SQLAlchemy, APScheduler, Pillow (radar images) |
+| Database | PostgreSQL + PostGIS (hosted on Neon) |
+| Frontend | React 19, Vite, React Router, Leaflet / react-leaflet, Recharts, lucide-react |
+| Chatbot | Groq API (`gpt-oss-120b` / `gpt-oss-20b`) with function tools and web search |
+| Tooling | `uv`, pytest, Git |
 
-The project synopsis also proposes meteorological sources such as IMD AWS observations and an ERA5 subset, a Streamlit/Plotly map dashboard, and a retrieval-augmented generation (RAG) assistant. Availability and integration of each external source depend on access, data licensing, and implementation progress.
+---
 
-## Project status
-
-LUVIA is being developed incrementally. The repository should be treated as a work in progress, not a claim that every planned feature is production-ready.
-
-- [x] Project environment and backend foundation
-- [x] PostgreSQL/PostGIS connection and event storage
-- [x] Initial FastAPI endpoint and API testing workflow
-- [x] CSV ingestion adapter and synthetic/mock event data
-- [x] Initial event classification and text-similarity pipeline work
-- [ ] Complete live-source ingestion and scheduled refresh
-- [ ] End-to-end evidence fusion and calibrated confidence scoring
-- [ ] Full geospatial event clustering and map interface
-- [ ] Five-agent workflow integration
-- [ ] RAG assistant with evidence-grounded responses
-- [ ] End-to-end tests, deployment, and documentation polish
-
-Check the current code and issues for the exact implementation status of each module.
-
-## Repository structure
-
-The precise structure may evolve as modules are integrated. A typical layout is:
+## Project structure
 
 ```text
-LUVIA/
-├── app/
-│   ├── main.py
-│   ├── api/
-│   ├── ingestion/
-│   ├── processing/
-│   ├── verification/
-│   └── agents/
-├── data/
-│   ├── mock/
-│   ├── raw/
-│   └── processed/
-├── tests/
-├── .env.example
-├── .gitignore
-├── pyproject.toml
-└── README.md
+luvia/
+├── backend/app/
+│   ├── main.py              # FastAPI app; starts the ingestion scheduler
+│   ├── api/                 # /events /map /analytics /verify /imd-warnings /alerts /air-quality
+│   ├── ingestion/           # adapters (Open-Meteo, METAR, radar, IMD, SACHET, air quality),
+│   │                        # live_pipeline.py, locations.py (58 cities), CLI runners
+│   ├── ai/                  # severity.py (IMD limits), corroboration.py (cross-checks)
+│   └── services/            # persistence, scheduler, retention, IMD matching
+├── Chatbot/                 # "Ask LUVIA": backend (router, assistant, tools) + frontend widget
+├── frontend/                # React + Vite dashboard (src/features, src/components, src/services)
+├── database/                # SQL schema: 01_schema … 04_air_quality
+├── tests/                   # offline backend tests
+├── docs/HOW_LUVIA_WORKS.md  # plain-language guide to everything
+└── CHANGELOG.md             # every change, explained simply
 ```
 
-Use the actual folder and module names in the repository if they differ from this illustrative layout.
+---
 
 ## Getting started
 
-### Prerequisites
+**You need:**
+- Python 3.14 and [`uv`](https://docs.astral.sh/uv/)
+- Node.js 20+
+- a PostgreSQL database with PostGIS (for example a free Neon project)
 
-- Python version supported by the repository dependencies
-- PostgreSQL with PostGIS enabled
-- `uv` package manager, if the project is configured to use it
-- Git
-
-### 1. Clone the repository
+### 1. Backend
 
 ```bash
-git clone <YOUR_GITHUB_REPOSITORY_URL>
-cd <YOUR_REPOSITORY_FOLDER>
+uv sync                                   # install Python dependencies (pyproject.toml)
+cp .env.example .env                      # then set DATABASE_URL (and GROQ_API_KEY for the chatbot)
 ```
 
-### 2. Install dependencies
-
-If the repository contains `pyproject.toml` and `uv.lock`:
-
-```bash
-uv sync
-```
-
-Otherwise, follow the dependency installation method defined in the repository.
-
-### 3. Configure environment variables
-
-Create a local `.env` file using the project's `.env.example` as a guide. Configure the database connection string and any source/API credentials required by the modules you intend to run.
-
-**Do not commit `.env` files, credentials, API keys, or private connection strings.**
-
-### 4. Prepare the database
-
-Create a PostgreSQL database and enable PostGIS if required by the schema:
+Create the tables once, in order:
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS postgis;
+-- then run database/01_schema.sql, 02_imd_warnings.sql, 03_live_ingestion.sql, 04_air_quality.sql
 ```
 
-Run the schema/migration scripts provided in the repository, if present. Table names and setup commands should follow the current project code.
-
-### 5. Run the API
-
-Use the entry point and import path present in the repository. For example, if the application is exposed as `app.main:app`:
+Start the API (the ingestion jobs start with it):
 
 ```bash
-uv run uvicorn app.main:app --reload
+uv run uvicorn backend.app.main:app --reload
 ```
 
-Open `http://127.0.0.1:8000/docs` to explore the interactive API documentation.
+The API docs are at http://127.0.0.1:8000/docs.
 
-> The command above is an example. Adjust the import path if the actual `main.py` location differs.
+### 2. Frontend
 
-## Data sources and responsible use
+```bash
+cd frontend
+npm install
+cp .env.example .env        # set VITE_USE_MOCK_DATA=false to use the real backend
+npm run dev                 # http://localhost:5173
+```
 
-LUVIA is designed to support multiple sources, including public weather observations, historical reanalysis data, downloadable datasets, and public incident reports. Not every source is necessarily connected in every development environment.
+With `VITE_USE_MOCK_DATA=true` (the default), the dashboard runs on synthetic demo data with no backend.
 
-- Preserve source provenance and original records where practical.
-- Validate timestamps, coordinates, and required fields before analysis.
-- Treat text-extracted locations as uncertain until corroborated.
-- Distinguish reported incidents from independently supported observations.
-- Treat confidence scores as evidence-strength indicators, not guarantees of truth.
-- Respect source terms, rate limits, privacy, and applicable data-use policies.
+### Useful commands
 
-## Planned intelligent components
+```bash
+uv run python -m backend.app.ingestion.run_live                 # fetch every source once
+uv run python -m backend.app.ingestion.run_live --source metar  # just one source
+uv run python -m backend.app.ingestion.run_retention            # show what retention would delete
+uv run python -m backend.app.ingestion.run_retention --apply    # apply it
+uv run pytest tests Chatbot/tests                               # 86 offline tests (no database or AI needed)
+```
 
-The project synopsis describes five task-specific agents:
+### Main settings (`.env`)
 
-| Agent | Intended responsibility |
+| Variable | Purpose |
 |---|---|
-| Data Agent | Collect, validate, standardize, and deduplicate incoming records |
-| Analysis Agent | Classify reports and extract event type, place, and time |
-| Verification Agent | Compare reports with meteorological context and supporting evidence |
-| Geospatial Agent | Group related reports and manage localized event areas |
-| RAG Agent | Retrieve relevant evidence and generate grounded explanations |
+| `DATABASE_URL` | PostgreSQL / Neon connection string |
+| `LUVIA_INGESTION_ENABLED` | `false` runs the API without the background jobs |
+| `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_FALLBACK_MODEL`, `LUVIA_CHAT_WEB_SEARCH` | Chatbot |
+| `LUVIA_RETENTION_ENABLED`, `LUVIA_RETAIN_*` | Data retention policy |
+| `IMD_API_ENABLED`, `IMD_API_BASE` | IMD station API (only after IMD whitelists the server) |
 
-These are intended system roles; they should only be described as implemented once their code is integrated and tested.
+**Never commit `.env` files or keys.**
 
-## Evaluation goals
+---
 
-Planned evaluation includes classification precision/recall/F1, duplicate-detection quality, clustering inspection and silhouette score where appropriate, anomaly-detection precision/recall, API and database integration tests, and retrieval relevance/answer grounding for the RAG component.
+## API at a glance
 
-Metrics should be reported only after evaluation on a defined dataset and documented test setup.
+| Endpoint | What it does |
+|---|---|
+| `GET /events?since_hours=48&source=live` | Readings with severity, trust status, reasons and source names |
+| `GET /events/{id}` | One reading with all its source records |
+| `GET /map`, `GET /analytics` | Map points and summary numbers |
+| `GET /imd-warnings`, `GET /alerts` | Official IMD district warnings and NDMA SACHET alerts |
+| `GET /air-quality?place=` | Latest CPCB AQI per city |
+| `POST /verify?event_id=` | **Re-check now**: fetch fresh data for that city from every source and compare again |
+| `POST /verify/review` | Reviewer decision: `confirm`, `false_alarm` or `clear` (undo), with an optional note |
+| `POST /api/chatbot/chat` | Ask LUVIA |
 
-## Roadmap
+---
 
-- Expand and harden data ingestion adapters.
-- Improve report normalization, event classification, and similarity matching.
-- Implement evidence fusion and interpretable confidence scoring.
-- Complete geospatial clustering and event exploration.
-- Integrate the agent workflow and evidence-grounded RAG assistant.
-- Build the dashboard, add automated tests, and prepare deployment.
+## Limits (honest)
 
-## Contributing
+- Open-Meteo and the air-quality data are **model estimates**, not ground stations. The airport and the radar are the real instruments.
+- 7 cities (Pune, Shimla, Gangtok, Port Blair, Kanpur, Prayagraj, Jodhpur) have **no airport station** nearby that publishes data.
+- Radar is read from IMD's **images**, and only stations whose images can be read reliably are used.
+- IMD's own station API needs IP whitelisting by IMD, and is off until then.
+- "Confirmed danger" is small on calm days **by design**. The trust level of the data is the **Double-checked** number.
 
-Contributions and suggestions are welcome. For substantial changes, open an issue first to discuss the design. Keep changes focused, document environment variables, and avoid committing private data or secrets.
+## Documentation
+
+- **[docs/HOW_LUVIA_WORKS.md](docs/HOW_LUVIA_WORKS.md)**: the full guide, in plain language: every source, page, card, chart, rule and word on the site.
+- **[CHANGELOG.md](CHANGELOG.md)**: every change, with "what was the problem / how we fixed it / how it works now".
+- **[Chatbot/README.md](Chatbot/README.md)**: how the assistant answers.
 
 ## Disclaimer
 
-LUVIA is a developing research and software project. It is not a replacement for official weather alerts, emergency services, or authoritative meteorological advice. Always consult official sources for safety-critical decisions.
+LUVIA is a student project and a decision-support tool. It does **not** replace official IMD or NDMA warnings or emergency services. For safety decisions, always follow official sources.
 
 ## Acknowledgements
 
-Designed as a BCA summer training project focused on multi-source weather intelligence, verification, and analytics.
+Built as a BCA summer training project on multi-source weather intelligence and verification. Data from IMD, NDMA SACHET, Open-Meteo (incl. CAMS air quality) and aviationweather.gov (METAR). Map tiles © OpenStreetMap contributors.

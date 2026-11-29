@@ -5,6 +5,35 @@ Newest entries first. Each entry says **what** changed, **why**, and **where in 
 
 ---
 
+## 2026-11-29 — README rewritten for the finished project
+
+### In simple words
+
+**What was the problem?** The README still described the original plan: features marked "planned" (agents, RAG assistant, live ingestion), an example folder layout, and placeholder setup commands. It didn't describe what LUVIA actually does now.
+
+**How we fixed it:** We rewrote the README to match the finished project.
+
+**How it works now:** the README explains, in order:
+- what LUVIA is and its main idea (two independent sources)
+- every feature: the Live Map (cards, city search, map, 7-day charts, "How sure are we?" with Re-check and reviewer), Analytics, the Verification console and the Ask LUVIA chatbot
+- the data sources table and how severity and trust are decided
+- the architecture diagram, technologies and the real folder structure
+- step-by-step setup with the real commands, the settings, the API endpoints and honest limits
+- links to `docs/HOW_LUVIA_WORKS.md` and this changelog
+
+### Technical details
+
+- **`README.md`** was fully rewritten; the architecture GIF is kept.
+- **Commands checked against the code:**
+  - `uvicorn backend.app.main:app`
+  - `python -m backend.app.ingestion.run_live --source …`, using the `INGESTORS` keys
+  - `python -m backend.app.ingestion.run_retention [--apply]`
+  - `npm run dev`
+  - the `VITE_USE_MOCK_DATA` default
+- Setup uses `uv sync` (`pyproject.toml`), because `requirements.txt` doesn't list every dependency.
+
+---
+
 ## 2026-11-29 — Dashboard cards: one short line each, details behind an ⓘ button
 
 ### In simple words
