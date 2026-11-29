@@ -454,6 +454,12 @@ It answers in this order:
 3. **General questions** ("What is a heatwave?") are answered from the AI's
    own knowledge, labelled *"AI general knowledge"*.
 
+**It only answers weather questions.** Ask it something unrelated ("What
+is AI?", "How do you play cricket?") and it politely says it can only help
+with weather, warnings, disaster alerts and weather safety, with a grey
+label "Weather questions only". If a question mixes topics ("Will rain
+disturb the cricket match in Mumbai?"), it answers only the weather part.
+
 A small coloured label on every answer shows which of these happened:
 green = LUVIA database, blue = live weather, orange = AI. You can ask in
 English, Hindi or Hinglish. If the AI service is down or busy, the chatbot
@@ -563,14 +569,27 @@ It asks you to confirm first.
 
 ## 7. The other pages: Analytics, Verification, About
 
-- **Analytics:** charts made from the same reports:
-  - *Reports over time*: how many readings per hour/day,
-  - *Event categories*: how many of each type,
-  - *Severity mix*: how many low/medium/high/critical,
-  - *Verification status*: how many of each status,
-  - *Most active states*,
-  - *Official IMD Warning Feed* and *Five-Day Forecast Coverage*: summaries
-    of the stored IMD district warnings.
+- **Analytics:** four headline numbers (places watched, flagged right now,
+  confirmed by 2+ sources, IMD orange/red districts today) and seven
+  charts. Each answers one question, has a one-line takeaway, simple "how
+  to read this" points, and a "See the numbers" table:
+  - *Flagged places over time*: how many places were medium or worse at
+    each 15-minute update in the last 48 hours. Only the time LUVIA was
+    recording is drawn; each period when the server was off is shown as a
+    thin grey line labelled with how long it lasted (e.g. "19 h off").
+  - *How serious is it right now?*: every place's latest reading split
+    into normal / medium / high.
+  - *Can we trust the readings?*: verified / corroborated / needs review
+    / unverified. Each place is judged by its best-checked reading in the
+    last hour, because airports report only every 30 minutes.
+  - *What kind of hazards did we measure?*: cold, heavy rain, storms… and
+    in how many places.
+  - *Which states had trouble?*: states with flagged places (hover to see
+    which cities).
+  - *Today's official IMD warnings*: what IMD warns about today, by
+    yellow / orange / red.
+  - *Is it getting better or worse?*: IMD warnings for today and the next
+    4 days.
 - **Verification console:** a table of reports that need a human
   ("Reports to inspect"), with tabs for *needs review*, *verified* and
   *all*. Clicking a report opens it on the main map.

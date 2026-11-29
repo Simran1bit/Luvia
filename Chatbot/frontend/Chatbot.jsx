@@ -16,7 +16,8 @@ const PROVENANCE = {
   live: { label: '● Live weather · Open-Meteo', tone: 'live' },
   ai_web: { label: '⚠ Not in LUVIA database · AI web search', tone: 'ai' },
   ai_general: { label: '⚠ Not in LUVIA database · AI general knowledge', tone: 'ai' },
-  fallback: { label: '✓ From LUVIA database · AI offline', tone: 'db' }
+  fallback: { label: '✓ From LUVIA database · AI offline', tone: 'db' },
+  off_topic: { label: 'ⓘ Weather questions only', tone: 'off' }
 };
 const POS_KEY = 'luvia-chat-fab-pos';
 const DRAG_THRESHOLD = 6; // px of movement before a press counts as a drag, not a tap

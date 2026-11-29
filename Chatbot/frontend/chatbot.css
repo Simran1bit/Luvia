@@ -216,6 +216,7 @@
 .lc-prov.db { background: #dcf5ea; color: #0f7a55; }
 .lc-prov.live { background: #e0eefc; color: #1e65a8; }
 .lc-prov.ai { background: #fff1d6; color: #9a5b00; }
+.lc-prov.off { background: #eef1f5; color: #55657a; }
 .lc-notice { margin: 9px 0 0; padding: 7px 10px; border-radius: 8px; font-size: 12.5px; line-height: 1.45; background: #f2f6fa; color: #4b5f73; }
 .lc-notice.ai { background: #fff6e5; color: #7a4a00; border-left: 3px solid #f0a020; }
 .lc-links { display: flex; flex-direction: column; gap: 3px; margin-top: 9px; font-size: 12.5px; }

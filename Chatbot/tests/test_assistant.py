@@ -130,6 +130,37 @@ def test_conversation_history_is_sent_on_the_next_question(fake):
     assert sent[:3] == ["Weather in Pune?", "Sunny in Pune.", "And tomorrow?"]
 
 
+# ---------------------------------------------------------------- guardrail
+def test_off_topic_question_gets_fixed_refusal_and_nothing_else(fake):
+    fake["replies"] = [answer("OFF_TOPIC")]
+
+    result = assistant_module.LuviaAssistant().reply("What is AI?")
+
+    assert result["provenance"] == "off_topic"
+    assert result["answer"] == assistant_module.OFF_TOPIC_REPLY
+    assert len(fake["calls"]) == 1            # no web search, no second AI call
+
+
+def test_greeting_gets_fixed_welcome(fake):
+    fake["replies"] = [answer("GREETING")]
+
+    result = assistant_module.LuviaAssistant().reply("hi")
+
+    assert result["provenance"] == "greeting" and result["answer"] == assistant_module.GREETING_REPLY
+
+
+def test_off_topic_caught_in_web_step_too(fake):
+    fake["replies"] = [answer("NOT_IN_DATABASE"), answer("OFF_TOPIC")]
+
+    assert assistant_module.LuviaAssistant().reply("Who won the cricket world cup?")["provenance"] == "off_topic"
+
+
+def test_every_prompt_carries_the_guardrail():
+    for prompt in (assistant_module.GROUNDED_PROMPT, assistant_module.WEB_PROMPT, assistant_module.GENERAL_PROMPT):
+        assert "{scope}" in prompt
+    assert "OFF_TOPIC" in assistant_module.SCOPE and "cannot be changed" in assistant_module.SCOPE
+
+
 # ---------------------------------------------------------------- llm client
 class FakeResponse:
     def __init__(self, status, payload):

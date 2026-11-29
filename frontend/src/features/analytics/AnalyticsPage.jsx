@@ -1,226 +1,581 @@
-import { useEffect, useMemo, useState } from 'react';
-import { API_BASE_URL } from '../../constants/config';
-import { SEVERITY, SEVERITY_ORDER, VERIFICATION, normalizeSeverity } from '../../constants/severity';
-const statusColor=(name,i)=>VERIFICATION[String(name).replaceAll(' ','_')]?.color||chartColors[i%chartColors.length];
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, PieChart, Pie, Cell, LineChart, Line } from 'recharts';
-const chartColors=['#3184d8','#f59e0b','#ed6269','#36a783','#a78bfa'];
-export default function AnalyticsPage({events}) {
-    
-const [imdAnalytics, setImdAnalytics] = useState(null);
-const [imdError, setImdError] = useState('');
+import { useMemo } from 'react';
+import {
+  ResponsiveContainer, AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, LabelList, ReferenceLine
+} from 'recharts';
+import { Info, MapPin, ShieldCheck, AlertTriangle, CloudLightning, Lightbulb } from 'lucide-react';
+import { VERIFICATION, normalizeSeverity, normalizeVerification, severityRank } from '../../constants/severity';
+import { dayOne, isRealWarning } from '../../services/imdWarningService';
+import './analytics.css';
 
-useEffect(() => {
-  let cancelled = false;
+// ---------------------------------------------------------------------------
+// Analytics: what the last 48 hours of LUVIA readings and today's official IMD
+// warnings say, one question per chart. Every chart has a one-line takeaway
+// computed from the data, simple "how to read this" pointers, and a table.
+//
+// Colours (validated for colour-blind readers with the dataviz palette checker):
+//   one-series bars ......... blue  #257de0
+//   trend: medium+ / high+ .. blue  #257de0 / orange #f47230
+//   severity ................ low #3b82f6 · medium #f59e0b · high/critical #ef4444  (same as the map)
+//   IMD levels .............. yellow #d9b300 · orange #ea5a1a · red #b71c1c
+//   trust ................... verified #14966e · corroborated #2f83d6 · needs review #e99a1a · unverified gray
+// ---------------------------------------------------------------------------
 
-  async function loadImdAnalytics() {
-    try {
-      const response = await fetch(
-        `${API_BASE_URL}/imd-warnings/analytics`
-      );
+const C = {
+  blue: '#257de0', orange: '#f47230',
+  ink: '#142f50', muted: '#6d8199', grid: '#e7edf3', axis: '#c9d4df'
+};
+const SEV = [
+  { key: 'low', label: 'Low (normal)', color: '#3b82f6' },
+  { key: 'medium', label: 'Medium', color: '#f59e0b' },
+  { key: 'high', label: 'High / critical', color: '#ef4444' }
+];
+const TRUST = [
+  { key: 'verified', label: 'Verified', color: '#14966e' },
+  { key: 'corroborated', label: 'Corroborated', color: '#2f83d6' },
+  { key: 'needs_review', label: 'Needs review', color: '#e99a1a' },
+  { key: 'unverified', label: 'Unverified', color: '#a3b0bf' }
+];
+const IMD_LEVELS = [
+  { key: 2, name: 'yellow', label: 'Yellow · watch', color: '#d9b300' },
+  { key: 3, name: 'orange', label: 'Orange · alert', color: '#ea5a1a' },
+  { key: 4, name: 'red', label: 'Red · warning', color: '#b71c1c' }
+];
+const HAZARD_NAMES = {
+  heavy_rainfall: 'Heavy rainfall', thunderstorm: 'Thunderstorm', heat: 'Heat', cold_wave: 'Cold',
+  strong_wind: 'Strong wind', snow: 'Snow'
+};
 
-      if (!response.ok) {
-        throw new Error(`Request failed: ${response.status}`);
-      }
+const placeKey = (e) => `${e.city ?? ''}|${e.state ?? ''}`;
+const time = (e) => Date.parse(e.timestamp) || 0;
+const sevBucket = (s) => (severityRank(s) >= 3 ? 'high' : normalizeSeverity(s) === 'medium' ? 'medium' : 'low');
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const hourLabel = (d) => d.toLocaleTimeString('en-IN', { hour: 'numeric', hour12: true }).replace(' ', ' ');
+const dayLabel = (d) => d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
 
-      const data = await response.json();
+// ---- data shaping -----------------------------------------------------------
+function latestPerPlace(events) {
+  const latest = new Map();
+  for (const e of events) {
+    const k = placeKey(e);
+    if (!latest.has(k) || time(e) > time(latest.get(k))) latest.set(k, e);
+  }
+  return [...latest.values()];
+}
 
-      if (!cancelled) {
-        setImdAnalytics(data);
-        setImdError('');
-      }
-    } catch (error) {
-      if (!cancelled) {
-        setImdError('IMD analytics are temporarily unavailable.');
-      }
-    }
+const SLOT = 15 * 60000;              // LUVIA records every 15 minutes
+const MIN_READINGS_PER_UPDATE = 20;    // a full update covers 58 cities; fewer = a stray airport-only event
+const clock = (d) => d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true });
+const dayShort = (d) => d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+
+function duration(ms) {
+  const h = ms / 3600000;
+  if (h >= 24) return `${Math.round(h / 24 * 10) / 10} days`;
+  if (h >= 1) return `${Math.round(h)} h`;
+  return `${Math.round(ms / 60000)} min`;
+}
+
+/**
+ * Flagged places at every 15-minute update LUVIA actually recorded (last 48 h).
+ *
+ * LUVIA runs on a local server that is not on all the time. Instead of drawing
+ * hours of empty axis, only recorded updates are plotted; each "server off"
+ * stretch becomes one narrow break point (null breaks the line) labelled with
+ * how long it lasted. Returns { points, sessions, recordedMs }.
+ */
+function flaggedTrend(events) {
+  const from = Date.now() - 48 * 3600000;
+  const slots = new Map();
+  for (const e of events) {
+    const t = time(e);
+    if (t < from) continue;
+    const s = Math.floor(t / SLOT) * SLOT;
+    if (!slots.has(s)) slots.set(s, { readings: 0, medium: new Set(), high: new Set() });
+    const slot = slots.get(s);
+    slot.readings += 1;
+    const rank = severityRank(e.severity);
+    if (rank >= 2) slot.medium.add(placeKey(e));
+    if (rank >= 3) slot.high.add(placeKey(e));
   }
 
-  loadImdAnalytics();
+  const points = [];
+  let prev = null;
+  let sessions = 0;
+  let recordedMs = 0;
+  let sinceStart = 0;
+  for (const t of [...slots.keys()].sort((a, b) => a - b)) {
+    const slot = slots.get(t);
+    if (slot.readings < MIN_READINGS_PER_UPDATE) continue;
+    const newSession = prev === null || t - prev > 3 * SLOT; // a missed run or two is not a break
+    if (newSession && prev !== null) {
+      points.push({ key: `gap-${t}`, gap: duration(t - prev), full: 'Break in recording', tick: null, medium: null, high: null });
+    }
+    if (newSession) { sessions += 1; sinceStart = 0; } else { recordedMs += t - prev; sinceStart += 1; }
+    const d = new Date(t);
+    points.push({
+      key: String(t),
+      // Session start: time + day on two lines. Hour marks only once clear of it (no overlap).
+      tick: newSession ? { time: clock(d), day: dayShort(d) }
+        : d.getMinutes() === 0 && sinceStart >= 3 ? { time: hourLabel(d) } : null,
+      full: `${dayLabel(d)}, ${clock(d)}`,
+      medium: slot.medium.size, high: slot.high.size
+    });
+    prev = t;
+  }
+  return { points, sessions, recordedMs };
+}
 
-  return () => {
-    cancelled = true;
-  };
-}, []);
+function latestImd(warnings) {
+  // One record per district: the newest issue date.
+  const byDistrict = new Map();
+  for (const w of warnings || []) {
+    const cur = byDistrict.get(w.district);
+    if (!cur || String(w.issueDate) > String(cur.issueDate)) byDistrict.set(w.district, w);
+  }
+  return [...byDistrict.values()];
+}
 
-const imdWarningCodes = useMemo(
-  () =>
-    Object.entries(imdAnalytics?.distinct_warning_codes || {})
-      .map(([name, count]) => ({ name: `Code ${name}`, count }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 8),
-  [imdAnalytics]
-);
-
-const imdForecastDays = useMemo(
-  () =>
-    Object.entries(imdAnalytics?.records_by_forecast_day || {})
-      .map(([day, count]) => ({ day: `Day ${day}`, count }))
-      .sort((a, b) => Number(a.day.slice(4)) - Number(b.day.slice(4))),
-  [imdAnalytics]
-);
-
-    const bySeverity=useMemo(()=>{const m=new Map();events.forEach(e=>{const k=normalizeSeverity(e.severity);m.set(k,(m.get(k)||0)+1)});return SEVERITY_ORDER.filter(k=>m.has(k)).map(k=>({name:SEVERITY[k].label,key:k,count:m.get(k)}))},[events]);const byType=useMemo(()=>countBy(events,e=>e.event_type||'Unknown'),[events]);const byState=useMemo(()=>countBy(events,e=>e.state||'Unknown').sort((a,b)=>b.count-a.count).slice(0,8),[events]);const byStatus=useMemo(()=>countBy(events,e=>(e.verification_status||'unknown').replaceAll('_',' ')),[events]);const byHour=useMemo(()=>{const buckets=Array.from({length:6},(_,i)=>({hour:['-24h','-20h','-16h','-12h','-8h','-4h'][i],reports:0}));events.forEach(e=>{const age=(Date.now()-new Date(e.timestamp).getTime())/3600000;if(Number.isFinite(age)&&age>=0&&age<24){ const index=Math.max(0,Math.min(5,Math.floor((24-age)/4)-1)); buckets[index].reports += 1; }});return buckets},[events]);return <div className="page-stack"><div className="page-title"><div><span className="eyebrow">WEATHER INTELLIGENCE</span><h1>Analytics overview</h1><p>Explore patterns in the currently selected event dataset.</p></div><span className="data-tag">{events.some(e=>e.demo)?'DEMO DATA':'API DATA'}</span></div>
-    <div className="analytics-grid">
-        <section className="panel chart-panel wide">
-            <div className="panel-heading">
-                <div>
-                    <h2>Reports over time</h2>
-                    <p>Based on available event timestamps</p>
-                </div>
-            </div>
-            <div className="chart-area">
-                <ResponsiveContainer width="100%" height="100%"><LineChart data={byHour}><CartesianGrid strokeDasharray="3 3" vertical={false}/><XAxis dataKey="hour"/><YAxis allowDecimals={false}/><Tooltip/><Line type="monotone" dataKey="reports" stroke="#3486d9" strokeWidth={3} dot={{r:4}}/></LineChart></ResponsiveContainer>
-            </div>
-        </section>
-        <section className="panel chart-panel">
-            <div className="panel-heading">
-                <div>
-                    <h2>Event categories</h2>
-                    <p>Reports by type</p>
-                </div>
-            </div>
-            <div className="chart-area">
-                <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={byType} layout="vertical" margin={{left:12,right:10}}>
-                        <CartesianGrid strokeDasharray="3 3" horizontal={false}/>
-                        <XAxis type="number" allowDecimals={false}/>
-                        <YAxis dataKey="name" type="category" width={110} tick={{fontSize:14}}/>
-                        <Tooltip/>
-                        <Bar dataKey="count" fill="#5a9de2" radius={[0,5,5,0]}/>
-                    </BarChart>
-                </ResponsiveContainer>
-            </div>
-        </section>
-        <section className="panel chart-panel">
-            <div className="panel-heading"><div><h2>Severity mix</h2><p>Backend classification + today's IMD alerts</p></div></div>
-            <div className="chart-area">
-                <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={bySeverity}><CartesianGrid strokeDasharray="3 3" vertical={false}/><XAxis dataKey="name"/><YAxis allowDecimals={false}/><Tooltip/><Bar dataKey="count" radius={[5,5,0,0]}>{bySeverity.map(x=><Cell key={x.key} fill={SEVERITY[x.key].color}/>)}</Bar></BarChart>
-                </ResponsiveContainer>
-            </div>
-        </section>
-        <section className="panel chart-panel">
-            <div className="panel-heading">
-                <div>
-                    <h2>Verification status</h2>
-                    <p>Current record status</p>
-                </div>
-            </div>
-            <div className="chart-area">
-                <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                        <Pie data={byStatus} dataKey="count" nameKey="name" cx="50%" cy="50%" outerRadius={90} innerRadius={54} paddingAngle={3}>
-                            {byStatus.map((x,i)=><Cell key={x.name} fill={statusColor(x.name,i)}/>)}
-                        </Pie>
-                        <Tooltip/>
-                    </PieChart>
-                </ResponsiveContainer>
-            </div>
-            <div className="chart-legend">
-                {byStatus.map((x,i)=><span key={x.name}><i style={{background:statusColor(x.name,i)}}/>{x.name}: {x.count}</span>)}
-            </div>
-        </section>
-        <section className="panel chart-panel wide">
-            <div className="panel-heading">
-                <div>
-                    <h2>Most active states</h2>
-                    <p>Distinct incident IDs</p>
-                </div>
-            </div>
-            <div className="chart-area">
-                <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={byState}>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false}/>
-                        <XAxis dataKey="name" interval={0} angle={-16} textAnchor="end" height={55} tick={{fontSize:13}}/>
-                        <YAxis allowDecimals={false}/>
-                        <Tooltip/>
-                        <Bar dataKey="count" fill="#52b7a1" radius={[5,5,0,0]}/>
-                    </BarChart>
-                </ResponsiveContainer>
-            </div>
-        </section>
-        <section className="panel chart-panel wide">
-        <div className="panel-heading">
-            <div>
-            <h2>Official IMD Warning Feed</h2>
-            <p>Stored district forecasts from the India Meteorological Department</p>
-            </div>
+// ---- small pieces -------------------------------------------------------------
+function ChartTooltip({ active, payload, label, titleKey, unit = 'places' }) {
+  if (!active || !payload?.length) return null;
+  const title = titleKey ? payload[0].payload[titleKey] : label;
+  if (payload.every((p) => p.value === null || p.value === undefined)) {
+    return (
+      <div className="ax-tooltip">
+        <div className="ax-tooltip-title">{title}</div>
+        <div className="ax-tooltip-sub">
+          {payload[0].payload.gap ? `The LUVIA server was off for ${payload[0].payload.gap}; no readings.` : 'No readings.'}
         </div>
-
-        {imdError ? (
-            <p>{imdError}</p>
-        ) : !imdAnalytics ? (
-            <p>Loading official warning analytics...</p>
-        ) : (
-            <>
-            <div className="chart-legend">
-                <span>
-                District records: {imdAnalytics.stored_district_records}
-                </span>
-                <span>
-                Warning codes: {imdWarningCodes.length} shown
-                </span>
-            </div>
-
-            <div className="chart-area">
-                <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                    data={imdWarningCodes}
-                    layout="vertical"
-                    margin={{ left: 12, right: 16 }}
-                >
-                    <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-                    <XAxis type="number" allowDecimals={false} />
-                    <YAxis
-                    dataKey="name"
-                    type="category"
-                    width={90}
-                    tick={{ fontSize: 14 }}
-                    />
-                    <Tooltip />
-                    <Bar
-                    dataKey="count"
-                    name="Forecast-day entries"
-                    fill="#8b78d6"
-                    radius={[0, 5, 5, 0]}
-                    />
-                </BarChart>
-                </ResponsiveContainer>
-            </div>
-            </>
-        )}
-        </section>
-
-        <section className="panel chart-panel">
-        <div className="panel-heading">
-            <div>
-            <h2>Five-Day Forecast Coverage</h2>
-            <p>Stored entries for each forecast day</p>
-            </div>
+      </div>
+    );
+  }
+  return (
+    <div className="ax-tooltip">
+      <div className="ax-tooltip-title">{title}</div>
+      {payload.map((p) => (
+        <div key={p.dataKey} className="ax-tooltip-row">
+          <i style={{ background: p.color || p.fill }} />
+          <strong>{p.value}</strong>
+          <span>{p.name} {unit}</span>
         </div>
-
-        {imdAnalytics && (
-            <div className="chart-area">
-            <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={imdForecastDays}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="day" />
-                <YAxis allowDecimals={false} />
-                <Tooltip />
-                <Bar
-                    dataKey="count"
-                    name="District forecast entries"
-                    fill="#36a783"
-                    radius={[5, 5, 0, 0]}
-                />
-                </BarChart>
-            </ResponsiveContainer>
-            </div>
-        )}
-        </section>
+      ))}
     </div>
+  );
+}
 
-    <p className="page-footnote">Charts summarize the records currently loaded. They are not an official weather forecast or a claim of verified event totals.</p>
+function Legend({ items, line = false }) {
+  return (
+    <div className="ax-legend">
+      {items.map((it) => (
+        <span key={it.label}><i className={line ? 'line' : ''} style={{ background: it.color }} />{it.label}</span>
+      ))}
+    </div>
+  );
+}
 
-</div>}
-function countBy(arr,fn){const m=new Map();arr.forEach(x=>{const name=fn(x);m.set(name,(m.get(name)||0)+1)});return [...m].map(([name,count])=>({name,count}));}
+function Card({ icon: Icon, title, question, insight, points, children, table, wide = false }) {
+  return (
+    <section className={`panel ax-card ${wide ? 'wide' : ''}`}>
+      <header className="ax-head">
+        <span className="ax-icon"><Icon size={17} /></span>
+        <div>
+          <h2>{title}</h2>
+          <p>{question}</p>
+        </div>
+      </header>
+      {insight && <p className="ax-insight"><Lightbulb size={15} /><span>{insight}</span></p>}
+      <div className="ax-body">{children}</div>
+      <ul className="ax-points">
+        {points.map((p) => <li key={p}>{p}</li>)}
+      </ul>
+      {table && table.rows.length > 0 && (
+        <details className="ax-table">
+          <summary>See the numbers</summary>
+          <table>
+            <thead><tr>{table.columns.map((c) => <th key={c}>{c}</th>)}</tr></thead>
+            <tbody>{table.rows.map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j}>{v}</td>)}</tr>)}</tbody>
+          </table>
+        </details>
+      )}
+    </section>
+  );
+}
+
+/** One whole split into parts: a tall segmented bar with the count printed inside. */
+function SegmentedBar({ parts, total, unit }) {
+  return (
+    <div className="ax-seg-wrap">
+      <div className="ax-seg" role="img" aria-label={parts.map((p) => `${p.label}: ${p.value} ${unit}`).join(', ')}>
+        {parts.filter((p) => p.value > 0).map((p) => {
+          const share = (p.value / total) * 100;
+          return (
+            <span key={p.key} style={{ flexGrow: p.value, background: p.color }}
+              title={`${p.label}: ${p.value} ${unit} (${Math.round(share)}%)`}>
+              {share >= 9 && <b style={{ color: p.textDark ? '#0b0b0b' : '#fff' }}>{p.value}</b>}
+            </span>
+          );
+        })}
+      </div>
+      <div className="ax-legend">
+        {parts.map((p) => (
+          <span key={p.key} className={p.value ? '' : 'zero'}>
+            <i style={{ background: p.color }} />{p.label}{(p.value / total) * 100 < 9 ? ` · ${p.value}` : ''}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Empty({ children }) {
+  return <div className="ax-empty">{children}</div>;
+}
+
+const axis = { stroke: C.axis, tick: { fill: C.muted, fontSize: 12 }, tickLine: false };
+
+// ---- page -------------------------------------------------------------------
+export default function AnalyticsPage({ events, imd }) {
+  const places = useMemo(() => latestPerPlace(events), [events]);
+  const { points: trend, sessions, recordedMs } = useMemo(() => flaggedTrend(events), [events]);
+  const tickOf = useMemo(() => new Map(trend.map((p) => [p.key, p.tick])), [trend]);
+
+  const severityNow = useMemo(() => {
+    const counts = { low: 0, medium: 0, high: 0 };
+    places.forEach((e) => { counts[sevBucket(e.severity)] += 1; });
+    return SEV.map((s) => ({ ...s, value: counts[s.key], textDark: s.key === 'medium' }));
+  }, [places]);
+
+  // Airports report at :00 and :30, so only those readings get cross-checked; the
+  // :15 / :45 readings in between never do. Judging a place by its newest reading
+  // alone would swing between "25 confirmed" and "0" every 15 minutes, so each
+  // place is judged by its best-checked reading within its last hour.
+  const trustNow = useMemo(() => {
+    const latest = new Map(places.map((e) => [placeKey(e), time(e)]));
+    const best = new Map();
+    for (const e of events) {
+      const k = placeKey(e);
+      if (!latest.has(k) || latest.get(k) - time(e) > 3600000) continue;
+      const s = normalizeVerification(e.verification_status);
+      const status = s === 'pending' ? 'needs_review' : TRUST.some((t) => t.key === s) ? s : 'unverified';
+      const cur = best.get(k);
+      if (!cur || (VERIFICATION[status]?.rank ?? 0) > (VERIFICATION[cur]?.rank ?? 0)) best.set(k, status);
+    }
+    const counts = Object.fromEntries(TRUST.map((t) => [t.key, 0]));
+    best.forEach((status) => { counts[status] += 1; });
+    return TRUST.map((t) => ({ ...t, value: counts[t.key], textDark: t.key === 'needs_review' }));
+  }, [events, places]);
+
+  const hazards = useMemo(() => {
+    const map = new Map();
+    for (const e of events) {
+      if (!HAZARD_NAMES[e.event_type]) continue;
+      if (!map.has(e.event_type)) map.set(e.event_type, new Set());
+      map.get(e.event_type).add(e.city || '?');
+    }
+    return [...map].map(([k, cities]) => ({ name: HAZARD_NAMES[k], places: cities.size, cities: [...cities].sort() }))
+      .sort((a, b) => b.places - a.places);
+  }, [events]);
+
+  const states = useMemo(() => {
+    const map = new Map();
+    for (const e of events) {
+      if (severityRank(e.severity) < 2 || !e.state) continue;
+      if (!map.has(e.state)) map.set(e.state, new Set());
+      map.get(e.state).add(e.city || '?');
+    }
+    return [...map].map(([name, cities]) => ({ name, places: cities.size, cities: [...cities].sort() }))
+      .sort((a, b) => b.places - a.places || a.name.localeCompare(b.name)).slice(0, 8);
+  }, [events]);
+
+  const imdLatest = useMemo(() => latestImd(imd?.warnings), [imd?.warnings]);
+
+  const imdToday = useMemo(() => {
+    const types = new Map();
+    for (const w of imdLatest) {
+      const d = dayOne(w);
+      if (!isRealWarning(d)) continue;
+      for (const t of d.warningTypes) {
+        if (t === 'No Warning') continue;
+        if (!types.has(t)) types.set(t, { name: t, 2: 0, 3: 0, 4: 0 });
+        types.get(t)[d.colorCode] += 1;
+      }
+    }
+    return [...types.values()].map((r) => ({ ...r, total: r[2] + r[3] + r[4] }))
+      .sort((a, b) => b.total - a.total).slice(0, 8);
+  }, [imdLatest]);
+
+  const imdDays = useMemo(() => {
+    const issue = imdLatest.map((w) => w.issueDate).filter(Boolean).sort().pop();
+    const base = issue ? new Date(`${issue}T00:00:00`) : new Date();
+    return [1, 2, 3, 4, 5].map((n) => {
+      const date = new Date(base.getTime() + (n - 1) * 86400000);
+      const row = { day: n, label: n === 1 ? 'Today' : n === 2 ? 'Tomorrow' : date.toLocaleDateString('en-IN', { weekday: 'short' }),
+        full: `Day ${n} · ${dayLabel(date)}`, 2: 0, 3: 0, 4: 0 };
+      for (const w of imdLatest) {
+        const d = w.days?.find((x) => x.day === n);
+        if (isRealWarning(d)) row[d.colorCode] += 1;
+      }
+      row.total = row[2] + row[3] + row[4];
+      return row;
+    });
+  }, [imdLatest]);
+
+  // ---- headline numbers
+  const flaggedNow = severityNow[1].value + severityNow[2].value;
+  const confirmedNow = trustNow[0].value + trustNow[1].value;
+  const imdSevereToday = imdDays[0] ? imdDays[0][3] + imdDays[0][4] : 0;
+  const covered = trend.filter((p) => p.medium !== null);
+  const nowPoint = covered[covered.length - 1] || { medium: 0, high: 0 };
+  const peak = covered.reduce((best, p) => (p.medium > best.medium ? p : best), covered[0] || { medium: 0 });
+  const gaps = trend.filter((p) => p.gap);
+  const gapNote = sessions > 1
+    ? ` Recorded in ${sessions} sessions (${covered.length} updates, about ${duration(recordedMs + sessions * SLOT)} in total).`
+    : '';
+  const worstDay = imdDays.reduce((best, d) => (d.total > best.total ? d : best), imdDays[0] || { total: 0 });
+  const demo = events.some((e) => e.demo);
+
+  return (
+    <div className="page-stack ax-page">
+      <div className="page-title">
+        <div>
+          <span className="eyebrow">WEATHER INTELLIGENCE</span>
+          <h1>Analytics overview</h1>
+          <p>What the last 48 hours of LUVIA readings and today's official IMD warnings tell us, one question per chart.</p>
+        </div>
+        <span className="data-tag">{demo ? 'DEMO DATA' : 'LIVE DATA · LAST 48 H'}</span>
+      </div>
+
+      <div className="ax-kpis">
+        <div className="ax-kpi"><MapPin size={16} /><span>Places watched</span><strong>{places.length}</strong><small>cities with a live reading</small></div>
+        <div className="ax-kpi warn"><AlertTriangle size={16} /><span>Flagged right now</span><strong>{flaggedNow}</strong><small>medium or worse in the latest reading</small></div>
+        <div className="ax-kpi good"><ShieldCheck size={16} /><span>Confirmed by 2+ sources</span><strong>{confirmedNow}</strong><small>verified or corroborated in the last hour</small></div>
+        <div className="ax-kpi alert"><CloudLightning size={16} /><span>IMD orange / red today</span><strong>{imdSevereToday}</strong><small>districts across India</small></div>
+      </div>
+
+      <div className="ax-grid">
+        <Card wide icon={AlertTriangle} title="Flagged places over time"
+          question="How many places needed attention at each 15-minute update LUVIA recorded in the last 48 hours?"
+          insight={(peak.medium
+            ? `Right now ${plural(nowPoint.medium, 'place')} ${nowPoint.medium === 1 ? 'is' : 'are'} flagged (${nowPoint.high} high). The busiest moment was ${peak.full}, with ${plural(peak.medium, 'place')}.`
+            : covered.length
+              ? 'No place was flagged medium or worse: the weather has been calm everywhere LUVIA watches.'
+              : 'No readings in the last 48 hours.') + gapNote}
+          points={[
+            'Each point is one LUVIA update (every 15 minutes). The height is how many cities were medium severity or worse at that moment.',
+            'The orange line counts only the serious ones (high or critical).',
+            'LUVIA records while its server is running. A grey line with a label like "18 h off" marks a break; that time is skipped so the recorded sessions sit side by side.'
+          ]}
+          table={{ columns: ['Hour', 'Medium or worse', 'High or critical'], rows: covered.map((t) => [t.full, t.medium, t.high]) }}>
+          <Legend line items={[{ label: 'Medium or worse', color: C.blue }, { label: 'High or critical', color: C.orange }]} />
+          <div className="ax-chart tall">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={trend} margin={{ top: 8, right: 34, left: 0, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="axBlue" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={C.blue} stopOpacity={0.22} />
+                    <stop offset="100%" stopColor={C.blue} stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid stroke={C.grid} vertical={false} />
+                <XAxis dataKey="key" {...axis} interval={0} height={40} tick={<TrendTick tickOf={tickOf} />} />
+                {gaps.map((g) => (
+                  <ReferenceLine key={g.key} x={g.key} stroke={C.axis} strokeWidth={1}
+                    label={{ value: `${g.gap} off`, position: 'insideTop', fill: C.muted, fontSize: 11, fontWeight: 600 }} />
+                ))}
+                <YAxis {...axis} axisLine={false} allowDecimals={false} width={44} />
+                <Tooltip content={<ChartTooltip titleKey="full" />} cursor={{ stroke: C.axis, strokeWidth: 1 }} />
+                <Area isAnimationActive={false} type="monotone" dataKey="medium" name="Medium or worse" stroke={C.blue} strokeWidth={2}
+                  fill="url(#axBlue)" dot={loneDot(trend, 'medium', C.blue)} activeDot={{ r: 5, stroke: '#fff', strokeWidth: 2 }} />
+                <Area isAnimationActive={false} type="monotone" dataKey="high" name="High or critical" stroke={C.orange} strokeWidth={2}
+                  fill="none" dot={loneDot(trend, 'high', C.orange)} activeDot={{ r: 5, stroke: '#fff', strokeWidth: 2 }} />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </Card>
+
+        <Card icon={Info} title="How serious is it right now?"
+          question="Every place's latest reading, sorted by severity."
+          insight={places.length
+            ? `${severityNow[0].value} of ${places.length} places are normal. ${flaggedNow ? `${plural(flaggedNow, 'place')} need${flaggedNow === 1 ? 's' : ''} attention.` : 'Nothing needs attention.'}`
+            : null}
+          points={[
+            'One block per severity level; its width is how many places are at that level.',
+            'Severity uses official IMD limits, e.g. 64.5 mm of rain in 24 h is "heavy" (medium), 45 °C is a heat wave (high).',
+            'An IMD orange or red warning for the district also raises a place to high.'
+          ]}
+          table={{ columns: ['Severity', 'Places'], rows: severityNow.map((s) => [s.label, s.value]) }}>
+          {places.length ? <SegmentedBar parts={severityNow} total={places.length} unit="places" /> : <Empty>No readings loaded.</Empty>}
+        </Card>
+
+        <Card icon={ShieldCheck} title="Can we trust the readings?"
+          question="How many places are confirmed by independent sources right now."
+          insight={places.length
+            ? `${confirmedNow} of ${places.length} places are confirmed by an airport station, the weather model and/or radar agreeing.${trustNow[2].value ? ` ${plural(trustNow[2].value, 'place')} need${trustNow[2].value === 1 ? 's' : ''} a human check.` : ''}`
+            : null}
+          points={[
+            'Verified: a real hazard confirmed by two independent sources (e.g. an IMD warning plus a matching measurement).',
+            'Corroborated: a normal reading that independent sources agree on.',
+            'Needs review: something serious that is not confirmed, or sources that disagree. Unverified is not bad; it just has no second source yet.',
+            'Airports report every 30 minutes, so each place is judged by its best-checked reading in the last hour.'
+          ]}
+          table={{ columns: ['Trust label', 'Places'], rows: trustNow.map((t) => [t.label, t.value]) }}>
+          {places.length ? <SegmentedBar parts={trustNow} total={places.length} unit="places" /> : <Empty>No readings loaded.</Empty>}
+        </Card>
+
+        <Card icon={CloudLightning} title="What kind of hazards did we measure?"
+          question="Hazards seen in LUVIA's own readings in the last 48 hours."
+          insight={hazards.length
+            ? `Most common: ${hazards[0].name.toLowerCase()}, in ${plural(hazards[0].places, 'place')} (${hazards[0].cities.slice(0, 4).join(', ')}${hazards[0].cities.length > 4 ? ', …' : ''}).`
+            : 'No hazard was measured in the last 48 hours; every reading was within normal limits.'}
+          points={[
+            'Each bar is a type of hazard; its length is how many different places had it.',
+            'Routine readings with nothing unusual are left out.',
+            'Floods, cyclones and landslides are not measured by LUVIA; they appear under Disaster alerts on the Live Map.'
+          ]}
+          table={{ columns: ['Hazard', 'Places', 'Where'], rows: hazards.map((h) => [h.name, h.places, h.cities.join(', ')]) }}>
+          {hazards.length ? (
+            <div className="ax-chart" style={{ height: 70 + hazards.length * 38 }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={hazards} layout="vertical" margin={{ top: 4, right: 34, left: 4, bottom: 0 }}>
+                  <CartesianGrid stroke={C.grid} horizontal={false} />
+                  <XAxis type="number" {...axis} allowDecimals={false} />
+                  <YAxis type="category" dataKey="name" {...axis} axisLine={false} width={110} />
+                  <Tooltip content={<ChartTooltip />} cursor={{ fill: 'rgba(37,125,224,.06)' }} />
+                  <Bar isAnimationActive={false} dataKey="places" name="" fill={C.blue} barSize={18} radius={[0, 4, 4, 0]}
+                    label={{ position: 'right', fill: C.ink, fontSize: 12, fontWeight: 700 }} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          ) : <Empty>All calm: nothing to chart.</Empty>}
+        </Card>
+
+        <Card icon={MapPin} title="Which states had trouble?"
+          question="States with places flagged medium or worse in the last 48 hours."
+          insight={states.length
+            ? `${states[0].name} leads with ${plural(states[0].places, 'flagged place')} (${states[0].cities.join(', ')}).`
+            : 'No state had a flagged place in the last 48 hours.'}
+          points={[
+            'Each bar is a state; its length is how many of its cities were flagged at least once.',
+            'LUVIA watches 58 big cities, so a state with more cities can show more.',
+            'Hover a bar to see which cities they were.'
+          ]}
+          table={{ columns: ['State', 'Flagged places', 'Cities'], rows: states.map((s) => [s.name, s.places, s.cities.join(', ')]) }}>
+          {states.length ? (
+            <div className="ax-chart" style={{ height: 70 + states.length * 38 }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={states} layout="vertical" margin={{ top: 4, right: 34, left: 4, bottom: 0 }}>
+                  <CartesianGrid stroke={C.grid} horizontal={false} />
+                  <XAxis type="number" {...axis} allowDecimals={false} />
+                  <YAxis type="category" dataKey="name" {...axis} axisLine={false} width={130} />
+                  <Tooltip content={<StateTooltip />} cursor={{ fill: 'rgba(37,125,224,.06)' }} />
+                  <Bar isAnimationActive={false} dataKey="places" fill={C.blue} barSize={18} radius={[0, 4, 4, 0]}
+                    label={{ position: 'right', fill: C.ink, fontSize: 12, fontWeight: 700 }} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          ) : <Empty>All calm: nothing to chart.</Empty>}
+        </Card>
+
+        <Card icon={CloudLightning} title="Today's official IMD warnings"
+          question="What IMD is warning about today, across ~700 districts in India."
+          insight={imdToday.length
+            ? `Most common today: ${imdToday[0].name} (${plural(imdToday[0].total, 'district')}${imdToday[0][3] + imdToday[0][4] ? `, ${imdToday[0][3] + imdToday[0][4]} orange/red` : ''}).`
+            : imd?.error ? 'IMD warnings could not be loaded.' : 'IMD has no warning anywhere in India today.'}
+          points={[
+            'Each bar is a type of warning; its length is how many districts have it today.',
+            'Colours are IMD\'s own levels: yellow = be aware, orange = be prepared, red = take action.',
+            'One district can have two warnings (e.g. fog and cold), so it can count in two bars.'
+          ]}
+          table={{ columns: ['Warning', 'Yellow', 'Orange', 'Red'], rows: imdToday.map((r) => [r.name, r[2], r[3], r[4]]) }}>
+          <Legend items={IMD_LEVELS} />
+          {imdToday.length ? (
+            <div className="ax-chart" style={{ height: 70 + imdToday.length * 38 }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={imdToday} layout="vertical" margin={{ top: 4, right: 34, left: 4, bottom: 0 }}>
+                  <CartesianGrid stroke={C.grid} horizontal={false} />
+                  <XAxis type="number" {...axis} allowDecimals={false} />
+                  <YAxis type="category" dataKey="name" {...axis} axisLine={false} width={150} />
+                  <Tooltip content={<ChartTooltip unit="districts" />} cursor={{ fill: 'rgba(37,125,224,.06)' }} />
+                  {IMD_LEVELS.map((l, i) => (
+                    <Bar isAnimationActive={false} key={l.key} dataKey={String(l.key)} name={l.label} stackId="imd" fill={l.color} barSize={18}
+                      stroke="#fff" strokeWidth={2} radius={i === IMD_LEVELS.length - 1 ? [0, 4, 4, 0] : 0}>
+                      {i === IMD_LEVELS.length - 1 && <LabelList dataKey="total" position="right" fill={C.ink} fontSize={12} fontWeight={700} />}
+                    </Bar>
+                  ))}
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          ) : <Empty>{imd?.loading ? 'Loading IMD warnings…' : 'No IMD warning today.'}</Empty>}
+        </Card>
+
+        <Card icon={CloudLightning} title="Is it getting better or worse?"
+          question="IMD's warnings for today and the next 4 days."
+          insight={worstDay?.total
+            ? `${worstDay.day === 1 ? 'Today' : worstDay.full} has the most warned districts (${worstDay.total}${worstDay[3] + worstDay[4] ? `, ${worstDay[3] + worstDay[4]} orange/red` : ''}).`
+            : 'IMD expects no warnings in the next 5 days.'}
+          points={[
+            'Each column is one day; its height is how many districts have a warning that day.',
+            'Rising columns mean IMD expects the weather to get worse; falling columns mean it should calm down.',
+            'Forecasts further ahead are less certain; IMD updates them every day.'
+          ]}
+          table={{ columns: ['Day', 'Yellow', 'Orange', 'Red', 'Total'], rows: imdDays.map((d) => [d.full, d[2], d[3], d[4], d.total]) }}>
+          <Legend items={IMD_LEVELS} />
+          <div className="ax-chart">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={imdDays} margin={{ top: 18, right: 8, left: -18, bottom: 0 }}>
+                <CartesianGrid stroke={C.grid} vertical={false} />
+                <XAxis dataKey="label" {...axis} />
+                <YAxis {...axis} axisLine={false} allowDecimals={false} width={44} />
+                <Tooltip content={<ChartTooltip titleKey="full" unit="districts" />} cursor={{ fill: 'rgba(37,125,224,.06)' }} />
+                {IMD_LEVELS.map((l, i) => (
+                  <Bar isAnimationActive={false} key={l.key} dataKey={String(l.key)} name={l.label} stackId="days" fill={l.color} barSize={24}
+                    stroke="#fff" strokeWidth={2} radius={i === IMD_LEVELS.length - 1 ? [4, 4, 0, 0] : 0}>
+                    {i === IMD_LEVELS.length - 1 && <LabelList dataKey="total" position="top" fill={C.ink} fontSize={12} fontWeight={700} formatter={(v) => v || ""} />}
+                  </Bar>
+                ))}
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </Card>
+      </div>
+
+      <p className="page-footnote">
+        Built from the readings currently loaded on the dashboard (last 48 hours) and the newest IMD district warnings.
+        These charts help you see patterns; they are not an official forecast. For decisions, follow IMD and local authorities.
+      </p>
+    </div>
+  );
+}
+
+/** X-axis label of the trend: a time, plus the day (bold, second line) where a recording session starts. */
+function TrendTick({ x, y, payload, tickOf }) {
+  const tick = tickOf.get(payload?.value);
+  if (!tick) return null;
+  return (
+    <g transform={`translate(${x},${y})`}>
+      <text dy={12} textAnchor="middle" fill={C.muted} fontSize={12}>{tick.time}</text>
+      {tick.day && <text dy={27} textAnchor="middle" fill={C.ink} fontSize={11} fontWeight={700}>{tick.day}</text>}
+    </g>
+  );
+}
+
+/** A dot only on an hour that has data but no neighbour with data; a line alone can't show it. */
+function loneDot(data, key, color) {
+  return ({ index, cx, cy }) => {
+    const lone = data[index]?.[key] !== null && data[index - 1]?.[key] == null && data[index + 1]?.[key] == null;
+    return lone && Number.isFinite(cy)
+      ? <circle key={`${key}-${index}`} cx={cx} cy={cy} r={4} fill={color} stroke="#fff" strokeWidth={2} />
+      : <g key={`${key}-${index}`} />;
+  };
+}
+
+function StateTooltip({ active, payload }) {
+  if (!active || !payload?.length) return null;
+  const s = payload[0].payload;
+  return (
+    <div className="ax-tooltip">
+      <div className="ax-tooltip-title">{s.name}</div>
+      <div className="ax-tooltip-row"><i style={{ background: C.blue }} /><strong>{s.places}</strong><span>flagged {s.places === 1 ? 'place' : 'places'}</span></div>
+      <div className="ax-tooltip-sub">{s.cities.join(', ')}</div>
+    </div>
+  );
+}

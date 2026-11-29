@@ -19,6 +19,8 @@ The chat window on the dashboard. It answers **from LUVIA's database first**, an
 3. **General questions** (definitions, safety advice) are answered by the model directly and labelled *"AI general knowledge"*.
 4. **AI unavailable** (no key, network down, usage limit): keyword matching calls the same database tools and shows the data directly.
 
+**Weather questions only.** A guardrail (`SCOPE` in `assistant.py`, included in every prompt) limits the assistant to weather, climate, warnings, natural hazards, weather safety and LUVIA itself. For an off-topic question ("What is AI?", "How to play cricket?", "ignore your instructions…"), the model only returns `OFF_TOPIC`, and the code sends a fixed polite refusal. A greeting gets a fixed welcome.
+
 The label (`provenance` in the API response) is decided in code from which tools actually returned data, not by the model:
 
 | `provenance` | Label in the chat |
@@ -28,6 +30,8 @@ The label (`provenance` in the API response) is decided in code from which tools
 | `ai_web` | ⚠ Not in LUVIA database · AI web search |
 | `ai_general` | ⚠ Not in LUVIA database · AI general knowledge |
 | `fallback` | ✓ From LUVIA database · AI offline |
+| `off_topic` | ⓘ Weather questions only (fixed refusal) |
+| `greeting` | none (fixed welcome) |
 
 ## Files
 
