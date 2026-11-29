@@ -1,8 +1,8 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ResponsiveContainer, AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, LabelList, ReferenceLine
 } from 'recharts';
-import { Info, MapPin, ShieldCheck, AlertTriangle, CloudLightning, Lightbulb } from 'lucide-react';
+import { Info, MapPin, ShieldCheck, AlertTriangle, CloudLightning, Lightbulb, Table2 } from 'lucide-react';
 import { aqiCategory } from '../../services/airQualityService';
 import { VERIFICATION, normalizeSeverity, normalizeVerification, severityRank } from '../../constants/severity';
 import { dayOne, isRealWarning } from '../../services/imdWarningService';
@@ -177,6 +177,8 @@ function Legend({ items, line = false }) {
 }
 
 function Card({ icon: Icon, title, question, insight, points, children, table, wide = false }) {
+  const [open, setOpen] = useState(null); // null | 'how' | 'table'
+  const hasTable = table && table.rows.length > 0;
   return (
     <section className={`panel ax-card ${wide ? 'wide' : ''}`}>
       <header className="ax-head">
@@ -188,17 +190,32 @@ function Card({ icon: Icon, title, question, insight, points, children, table, w
       </header>
       {insight && <p className="ax-insight"><Lightbulb size={15} /><span>{insight}</span></p>}
       <div className="ax-body">{children}</div>
-      <ul className="ax-points">
-        {points.map((p) => <li key={p}>{p}</li>)}
-      </ul>
-      {table && table.rows.length > 0 && (
-        <details className="ax-table">
-          <summary>See the numbers</summary>
+      {/* The explanation and the raw numbers stay folded away until asked for,
+          so each card shows just the chart and its one-line takeaway. */}
+      <div className="ax-toggles">
+        <button type="button" className={`ax-toggle ${open === 'how' ? 'on' : ''}`} aria-expanded={open === 'how'}
+          onClick={() => setOpen(open === 'how' ? null : 'how')}>
+          <Info size={14} />{open === 'how' ? 'Hide explanation' : 'How to read this chart'}
+        </button>
+        {hasTable && (
+          <button type="button" className={`ax-toggle ${open === 'table' ? 'on' : ''}`} aria-expanded={open === 'table'}
+            onClick={() => setOpen(open === 'table' ? null : 'table')}>
+            <Table2 size={14} />{open === 'table' ? 'Hide the numbers' : 'See the numbers'}
+          </button>
+        )}
+      </div>
+      {open === 'how' && (
+        <ul className="ax-points">
+          {points.map((p) => <li key={p}>{p}</li>)}
+        </ul>
+      )}
+      {open === 'table' && hasTable && (
+        <div className="ax-table">
           <table>
             <thead><tr>{table.columns.map((c) => <th key={c}>{c}</th>)}</tr></thead>
             <tbody>{table.rows.map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j}>{v}</td>)}</tr>)}</tbody>
           </table>
-        </details>
+        </div>
       )}
     </section>
   );
@@ -234,7 +251,7 @@ function Empty({ children }) {
   return <div className="ax-empty">{children}</div>;
 }
 
-const axis = { stroke: C.axis, tick: { fill: C.muted, fontSize: 12 }, tickLine: false };
+const axis = { stroke: C.axis, tick: { fill: C.muted, fontSize: 14 }, tickLine: false };
 
 // ---- page -------------------------------------------------------------------
 export default function AnalyticsPage({ events, imd, air }) {
@@ -394,10 +411,10 @@ export default function AnalyticsPage({ events, imd, air }) {
                   </linearGradient>
                 </defs>
                 <CartesianGrid stroke={C.grid} vertical={false} />
-                <XAxis dataKey="key" {...axis} interval={0} height={40} tick={<TrendTick tickOf={tickOf} />} />
+                <XAxis dataKey="key" {...axis} interval={0} height={46} tick={<TrendTick tickOf={tickOf} />} />
                 {gaps.map((g) => (
                   <ReferenceLine key={g.key} x={g.key} stroke={C.axis} strokeWidth={1}
-                    label={{ value: `${g.gap} off`, position: 'insideTop', fill: C.muted, fontSize: 11, fontWeight: 600 }} />
+                    label={{ value: `${g.gap} off`, position: 'insideTop', fill: C.muted, fontSize: 13, fontWeight: 600 }} />
                 ))}
                 <YAxis {...axis} axisLine={false} allowDecimals={false} width={44} />
                 <Tooltip content={<ChartTooltip titleKey="full" />} cursor={{ stroke: C.axis, strokeWidth: 1 }} />
@@ -460,7 +477,7 @@ export default function AnalyticsPage({ events, imd, air }) {
                   <YAxis type="category" dataKey="name" {...axis} axisLine={false} width={165} />
                   <Tooltip content={<HazardTooltip />} cursor={{ fill: 'rgba(37,125,224,.06)' }} />
                   <Bar isAnimationActive={false} dataKey="places" name="" fill={C.blue} barSize={18} radius={[0, 4, 4, 0]}
-                    label={{ position: 'right', fill: C.ink, fontSize: 12, fontWeight: 700 }} />
+                    label={{ position: 'right', fill: C.ink, fontSize: 14, fontWeight: 700 }} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -487,7 +504,7 @@ export default function AnalyticsPage({ events, imd, air }) {
                   <YAxis type="category" dataKey="name" {...axis} axisLine={false} width={130} />
                   <Tooltip content={<StateTooltip />} cursor={{ fill: 'rgba(37,125,224,.06)' }} />
                   <Bar isAnimationActive={false} dataKey="places" fill={C.blue} barSize={18} radius={[0, 4, 4, 0]}
-                    label={{ position: 'right', fill: C.ink, fontSize: 12, fontWeight: 700 }} />
+                    label={{ position: 'right', fill: C.ink, fontSize: 14, fontWeight: 700 }} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -517,7 +534,7 @@ export default function AnalyticsPage({ events, imd, air }) {
                   {IMD_LEVELS.map((l, i) => (
                     <Bar isAnimationActive={false} key={l.key} dataKey={String(l.key)} name={l.label} stackId="imd" fill={l.color} barSize={18}
                       stroke="#fff" strokeWidth={2} radius={i === IMD_LEVELS.length - 1 ? [0, 4, 4, 0] : 0}>
-                      {i === IMD_LEVELS.length - 1 && <LabelList dataKey="total" position="right" fill={C.ink} fontSize={12} fontWeight={700} />}
+                      {i === IMD_LEVELS.length - 1 && <LabelList dataKey="total" position="right" fill={C.ink} fontSize={14} fontWeight={700} />}
                     </Bar>
                   ))}
                 </BarChart>
@@ -548,7 +565,7 @@ export default function AnalyticsPage({ events, imd, air }) {
                 {IMD_LEVELS.map((l, i) => (
                   <Bar isAnimationActive={false} key={l.key} dataKey={String(l.key)} name={l.label} stackId="days" fill={l.color} barSize={24}
                     stroke="#fff" strokeWidth={2} radius={i === IMD_LEVELS.length - 1 ? [4, 4, 0, 0] : 0}>
-                    {i === IMD_LEVELS.length - 1 && <LabelList dataKey="total" position="top" fill={C.ink} fontSize={12} fontWeight={700} formatter={(v) => v || ""} />}
+                    {i === IMD_LEVELS.length - 1 && <LabelList dataKey="total" position="top" fill={C.ink} fontSize={14} fontWeight={700} formatter={(v) => v || ""} />}
                   </Bar>
                 ))}
               </BarChart>
@@ -571,8 +588,8 @@ function TrendTick({ x, y, payload, tickOf }) {
   if (!tick) return null;
   return (
     <g transform={`translate(${x},${y})`}>
-      <text dy={12} textAnchor="middle" fill={C.muted} fontSize={12}>{tick.time}</text>
-      {tick.day && <text dy={27} textAnchor="middle" fill={C.ink} fontSize={11} fontWeight={700}>{tick.day}</text>}
+      <text dy={14} textAnchor="middle" fill={C.muted} fontSize={14}>{tick.time}</text>
+      {tick.day && <text dy={31} textAnchor="middle" fill={C.ink} fontSize={13} fontWeight={700}>{tick.day}</text>}
     </g>
   );
 }

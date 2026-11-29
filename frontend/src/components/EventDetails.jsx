@@ -53,7 +53,7 @@ export default function EventDetails({ event, onClose, onVerify, mode = 'demo', 
     return () => { cancelled = true; };
   }, [event?.id, mode, event?.demo]);
 
-  if (!event) return <aside className="detail-card detail-empty"><div className="detail-empty-icon"><FileSearch size={24}/></div><h3>Select an incident</h3><p>Choose a map marker or event card to inspect its available details and evidence.</p></aside>;
+  if (!event) return <aside className="detail-card detail-empty"><div className="detail-empty-icon"><FileSearch size={24}/></div><div><h3>Select an incident</h3><p>Choose a map marker or an incident below to see its details and evidence.</p></div></aside>;
 
   // Fresh backend detail fills in missing fields, but the enriched triage fields from the dashboard always win.
   const record = detail?.event

@@ -7,8 +7,7 @@ import {
   Menu,
   X,
   Wifi,
-  WifiOff,
-  ExternalLink
+  WifiOff
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import './styles/risk-additions.css';
@@ -19,16 +18,6 @@ export default function App(){const [theme,setTheme]=useState(()=>themeForHour(n
  const handleVerify=async(event)=>{const result=await verifyEvent(event);await data.refresh();return result};const links=[{to:'/',label:'Live Map',icon:Map},{to:'/analytics',label:'Analytics',icon:Activity},{to:'/verification',label:'Verification',icon:ShieldCheck},{to:'/about',label:'About',icon:Info}];return <div className="app-shell"><header className="site-header"><div className="header-top"><Brand/><button className="mobile-menu" onClick={()=>setMobileNav(!mobileNav)} aria-label="Toggle navigation">{mobileNav?<X/>:<Menu/>}</button><nav className={`main-nav ${mobileNav?'open':''}`}>{links.map(({to,label,icon:Icon})=><NavLink key={to} to={to} end={to==='/'} className={({isActive})=>`nav-link ${isActive?'active':''}`}><Icon size={15}/>{label}</NavLink>)}</nav>
  
 <div className="header-right">
-  <a
-    className="imd-warnings-link"
-    href="https://mausam.imd.gov.in/"
-    target="_blank"
-    rel="noreferrer"
-    title="Official India Meteorological Department weather information"
-  >
-    IMD Warnings <ExternalLink size={13} />
-  </a>
-
   <span
     className={`connection-state ${data.error ? 'offline' : ''}`}
     title={data.error || 'Data service status'}

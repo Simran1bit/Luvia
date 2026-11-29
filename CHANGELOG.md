@@ -5,6 +5,99 @@ Newest entries first. Each entry says **what** changed, **why**, and **where in 
 
 ---
 
+## 2026-11-29 — Analytics: chart explanations folded behind a button
+
+### In simple words
+
+**What was the problem?** Every chart on Analytics had a block of three to five explanation pointers always showing under it. With seven charts, the page was mostly text and felt intimidating.
+
+**How we fixed it:** The pointers are now hidden behind a small **"How to read this chart"** button under each chart. It sits next to the **"See the numbers"** button.
+
+**How it works now:** Each card shows only its title, the one-line takeaway (💡) and the chart. Clicking "How to read this chart" opens the pointers, and clicking it again ("Hide explanation") closes them. "See the numbers" opens the table in the same way. Only one of the two is open at a time, so a card never gets too long.
+
+### Technical details
+
+- **`frontend/src/features/analytics/AnalyticsPage.jsx`, `Card`:**
+  - a new `open` state (`null | 'how' | 'table'`) and two `.ax-toggle` buttons with `aria-expanded`
+  - `.ax-points` and the table render only when their button is on
+  - the table no longer uses `<details>`
+- **`analytics.css`:** new `.ax-toggles` and `.ax-toggle` styles (pill buttons, filled when on).
+- **`docs/HOW_LUVIA_WORKS.md`:** the Analytics section is updated.
+
+---
+
+## 2026-11-29 — Bigger text across the whole website
+
+### In simple words
+
+**What was the problem?** Most of the text on the website was small (11–14 px). It was hard to read from a distance, for example on a projector or across a room.
+
+**How we fixed it:** We made every small and medium text size bigger. The smallest text grew the most.
+
+**How it works now:** Labels, notes, lists, chart axes, the chatbot and the map labels are all larger. Big headings and the large numbers were already easy to read, so they stayed the same size. The page layout didn't change.
+
+### Technical details
+
+- **Every `font-size: Npx`** in `frontend/src/styles/global.css`, `risk-additions.css`, `features/analytics/analytics.css` and `Chatbot/frontend/chatbot.css` was remapped (184 rules). Sizes of 24 px and above were left unchanged:
+
+  | Old size | New size |
+  |---|---|
+  | 11 / 11.5 px | 13 px |
+  | 12 / 12.5 px | 14 px |
+  | 13 / 13.5 px | 15 px |
+  | 14 / 14.5 px | 16 px |
+  | 15 px | 17 px |
+  | 16 px | 17.5 px |
+  | 17 to 22 px | +2 px |
+
+- `body { font-size: 17px }` for text without its own size; Leaflet map text, tooltips and popups are set to 14 px.
+- **Analytics charts** (`AnalyticsPage.jsx`): Recharts axis ticks and labels go 12→14 and 11→13. The trend chart's x-axis is taller (40→46) to fit the two-line ticks.
+- **Filter dropdowns:** `max-width` 180→200 px so "All available time" isn't cut off.
+
+---
+
+## 2026-11-29 — Live Map: the incident list fills the empty right column
+
+### In simple words
+
+**What was the problem?** On the Live Map, the right column showed only a "Select an incident" box until you clicked something, and stayed empty below it. The page looked built for half the screen.
+
+**How we fixed it:** The "Recent incidents" list now moves depending on whether an incident is open.
+
+**How it works now:**
+- **Nothing selected:** a small "Select an incident" prompt, with the incident list under it, fills the right column beside the map.
+- **An incident selected:** its details take the right column, and the list moves to the bottom of the left column, under "Disaster alerts". Closing the details puts the list back.
+
+Either way, the two columns stay about the same height.
+
+### Technical details
+
+- `frontend/src/features/live-map/LiveMapPage.jsx`:
+  - `EventList` renders in `side-column` when `selectedLive` is null, and in `map-column` otherwise.
+  - The side column gets the class `side-column--browse` while browsing.
+- `frontend/src/components/EventDetails.jsx`: the empty-state text is wrapped in a `<div>` so it can sit beside the icon, and the wording was updated.
+- `frontend/src/styles/risk-additions.css`: `.side-column--browse` gives a compact horizontal prompt and a taller list (`max-height: 860px`).
+- `docs/HOW_LUVIA_WORKS.md` §5.10 updated.
+
+---
+
+## 2026-11-29 — "IMD Warnings" button removed from the top bar
+
+### In simple words
+
+**What was the problem?** The top-right corner of every page had an "IMD Warnings" button, next to "API connected", that only opened the IMD website in a new tab. The user didn't want it there.
+
+**How we fixed it:** We removed the button.
+
+**How it works now:** The top bar shows only the connection status and the theme switch. The official IMD source links inside the IMD warnings section of the Live Map are still there.
+
+### Technical details
+
+- `frontend/src/App.jsx`: removed the `imd-warnings-link` anchor and the unused `ExternalLink` import.
+- `frontend/src/styles/global.css`: removed the `.imd-warnings-link` styles.
+
+---
+
 ## 2026-11-29 — Air pollution moved into the hazards chart; past readings re-checked for fog and thunderstorms
 
 ### In simple words

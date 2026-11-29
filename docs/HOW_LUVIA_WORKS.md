@@ -304,7 +304,6 @@ city.imd.gov.in/citywx/api_request.php).
   server ("API connected" in green) or not (red).
 - **Clock / theme:** the colours of the site change with the time of day
   (dawn, morning, evening, night). You can also choose a theme yourself.
-- **IMD link:** a shortcut to the official IMD website.
 
 ### 5.2 Live weather card ("LIVE WEATHER · OPEN-METEO")
 
@@ -438,9 +437,16 @@ The box under Regional activity.
 
 ### 5.10 Recent incidents ("LATEST REPORTS · PRIORITY FIRST")
 
-The list on the left side, under "Disaster alerts". When you click a row,
-its details open in the panel on the right, and the page scrolls up to it
-by itself.
+Where it sits depends on whether an incident is open:
+
+- **Nothing selected:** the list fills the right column, beside the map,
+  under a small "Select an incident" prompt.
+- **An incident selected** (from the map or the list): its details take the
+  right column, and the list moves to the bottom of the left column, under
+  "Disaster alerts". The page scrolls up to the details by itself. Closing
+  the details moves the list back.
+
+This keeps both columns about the same height either way.
 
 - **What it is:** **one row per place**, after your filters. Each city gets
   a new reading every 15 minutes, so showing every reading would repeat the
@@ -598,8 +604,10 @@ It asks you to confirm first.
 
 - **Analytics:** four headline numbers (places watched, flagged right now,
   confirmed by 2+ sources, IMD orange/red districts today) and seven
-  charts. Each answers one question, has a one-line takeaway, simple "how
-  to read this" points, and a "See the numbers" table:
+  charts. Each answers one question and shows a one-line takeaway. Under
+  each chart, two buttons open more on demand: "How to read this chart"
+  (simple pointers) and "See the numbers" (a table). Both stay closed at
+  first:
   - *Flagged places over time*: how many places were medium or worse at
     each 15-minute update in the last 48 hours. Only the time LUVIA was
     recording is drawn; each period when the server was off is shown as a

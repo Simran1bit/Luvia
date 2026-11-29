@@ -126,7 +126,7 @@
   border-radius: 15px;
   display: grid;
   place-items: center;
-  font-size: 22px;
+  font-size: 24px;
   color: #ffd65e;
   background: linear-gradient(145deg, #6cb7f3, #2e70be);
   box-shadow: 0 6px 14px #4e9bd34a;
@@ -135,7 +135,7 @@
 .luvia-chatbot.open .lc-mark { animation: lc-spin-in .7s var(--lc-ease) .15s both; }
 .lc-title { min-width: 0; flex: 1; }
 .lc-head h2 { margin: 0; font: 800 18px/1.2 Manrope, sans-serif; letter-spacing: -.4px; color: #124d8c; }
-.lc-head p { display: flex; align-items: center; gap: 6px; margin: 4px 0 0; font-size: 13px; color: #45678a; }
+.lc-head p { display: flex; align-items: center; gap: 6px; margin: 4px 0 0; font-size: 15px; color: #45678a; }
 .lc-head p i { width: 8px; height: 8px; border-radius: 50%; background: #1da579; box-shadow: 0 0 0 3px #1da5792a; }
 .lc-head p i.busy { background: #e99a1a; box-shadow: 0 0 0 3px #e99a1a2a; animation: lc-blink 1s ease-in-out infinite; }
 :root[data-theme="night"] .lc-head h2 { color: #f4f7ff; }
@@ -184,7 +184,7 @@
   border-radius: 11px;
   display: grid;
   place-items: center;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 800;
   color: #ffd65e;
   background: linear-gradient(145deg, #6cb7f3, #2e70be);
@@ -198,7 +198,7 @@
   background: var(--lc-panel);
   border: 1px solid var(--lc-line);
   box-shadow: 0 4px 14px rgba(52, 99, 145, .07);
-  font-size: 15px;
+  font-size: 17px;
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
@@ -212,18 +212,18 @@
 .lc-error { border-color: #f1c4bd; background: #fff4f0; color: #8e3934; }
 .lc-text { white-space: pre-wrap; }
 /* Where the answer came from: LUVIA database / live weather / AI */
-.lc-prov { display: inline-block; margin-bottom: 7px; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; letter-spacing: .01em; }
+.lc-prov { display: inline-block; margin-bottom: 7px; padding: 3px 9px; border-radius: 999px; font-size: 13px; font-weight: 700; letter-spacing: .01em; }
 .lc-prov.db { background: #dcf5ea; color: #0f7a55; }
 .lc-prov.live { background: #e0eefc; color: #1e65a8; }
 .lc-prov.ai { background: #fff1d6; color: #9a5b00; }
 .lc-prov.off { background: #eef1f5; color: #55657a; }
-.lc-notice { margin: 9px 0 0; padding: 7px 10px; border-radius: 8px; font-size: 12.5px; line-height: 1.45; background: #f2f6fa; color: #4b5f73; }
+.lc-notice { margin: 9px 0 0; padding: 7px 10px; border-radius: 8px; font-size: 14px; line-height: 1.45; background: #f2f6fa; color: #4b5f73; }
 .lc-notice.ai { background: #fff6e5; color: #7a4a00; border-left: 3px solid #f0a020; }
-.lc-links { display: flex; flex-direction: column; gap: 3px; margin-top: 9px; font-size: 12.5px; }
-.lc-links b { font-size: 11.5px; color: var(--lc-muted); font-weight: 700; }
+.lc-links { display: flex; flex-direction: column; gap: 3px; margin-top: 9px; font-size: 14px; }
+.lc-links b { font-size: 13px; color: var(--lc-muted); font-weight: 700; }
 .lc-links a { color: var(--lc-primary-dark); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lc-links a:hover { text-decoration: underline; }
-.lc-source, .lc-disclaimer { display: block; margin-top: 9px; font-size: 12px; color: var(--lc-muted); }
+.lc-source, .lc-disclaimer { display: block; margin-top: 9px; font-size: 14px; color: var(--lc-muted); }
 
 .lc-weather {
   display: flex;
@@ -233,15 +233,15 @@
   padding: 12px;
   border-radius: 12px;
   background: var(--header-image);
-  font-size: 13px;
+  font-size: 15px;
   color: #2e4d70;
 }
 .lc-weather strong { width: 100%; font: 800 26px Manrope, sans-serif; color: var(--lc-primary-dark); }
 
-.lc-records { margin-top: 12px; font-size: 13px; }
+.lc-records { margin-top: 12px; font-size: 15px; }
 .lc-records details { border-top: 1px solid var(--lc-line); padding: 7px 0; }
 .lc-records summary { cursor: pointer; font-weight: 600; color: var(--lc-primary-dark); }
-.lc-records pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; max-height: 220px; overflow: auto; background: var(--lc-bg); padding: 8px; border-radius: 8px; }
+.lc-records pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; max-height: 220px; overflow: auto; background: var(--lc-bg); padding: 8px; border-radius: 8px; }
 
 /* Typing indicator */
 .lc-loading { display: flex; gap: 9px; align-items: center; animation: lc-msg-in .35s var(--lc-ease) both; }
@@ -259,7 +259,7 @@
 
 /* Starter prompts */
 .lc-starters { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
-.lc-starters p { margin: 4px 0 2px; font-size: 12px; font-weight: 800; letter-spacing: 1.1px; color: var(--lc-muted); }
+.lc-starters p { margin: 4px 0 2px; font-size: 14px; font-weight: 800; letter-spacing: 1.1px; color: var(--lc-muted); }
 .lc-starters button {
   display: flex;
   align-items: center;
@@ -315,7 +315,7 @@
 }
 .lc-compose button:not(:disabled):hover { transform: translateY(-2px) rotate(-8deg); }
 .lc-compose button:disabled { opacity: .4; cursor: not-allowed; }
-.lc-foot { padding: 0 14px 12px; text-align: center; font-size: 12px; color: var(--lc-muted); background: var(--lc-panel); }
+.lc-foot { padding: 0 14px 12px; text-align: center; font-size: 14px; color: var(--lc-muted); background: var(--lc-panel); }
 
 /* ---------- Animations ---------- */
 @keyframes lc-fab-in { from { opacity: 0; transform: translateY(30px) scale(.7); } }

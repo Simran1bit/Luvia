@@ -243,11 +243,15 @@ export default function LiveMapPage({
           <IndiaMap events={filtered} selected={selectedLive} onSelect={setSelected} stateFilter={stateFilter} onClearState={() => setStateFilter(null)} />
           <StateTreemap events={sorted} selectedState={stateFilter} onSelect={setStateFilter} />
           <OfficialAlertsPanel />
-          <EventList events={sorted} selected={selectedLive} onSelect={selectFromList} />
+          {selectedLive && <EventList events={sorted} selected={selectedLive} onSelect={selectFromList} />}
         </div>
 
-        <div className="side-column" ref={detailsRef}>
+        {/* Nothing selected: the incident list fills the right column under a small
+            prompt. Once an incident is picked, its details take the right column and
+            the list moves to the bottom of the left column, so both stay balanced. */}
+        <div className={`side-column ${selectedLive ? '' : 'side-column--browse'}`} ref={detailsRef}>
           <EventDetails event={selectedLive} onClose={() => setSelected(null)} onVerify={onVerify} mode={mode} airCities={air?.cities} />
+          {!selectedLive && <EventList events={sorted} selected={null} onSelect={selectFromList} />}
         </div>
       </div>
 
