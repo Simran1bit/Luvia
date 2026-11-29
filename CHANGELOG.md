@@ -5,6 +5,41 @@ Newest entries first. Each entry says **what** changed, **why**, and **where in 
 
 ---
 
+## 2026-11-29 — Chatbot guardrail fixed: weather and climate terms are allowed
+
+### In simple words
+
+**What was the problem?**
+
+The new "weather questions only" rule (entry below) was too strict. Questions about weather and climate *terms*, such as **"What is global warming?"**, were refused as off-topic. The rule's list of forbidden topics included "general knowledge", and the AI counted climate definitions as general knowledge.
+
+**How we fixed it**
+
+- The rule now **explicitly allows weather and climate concepts and definitions**: global warming, climate change, the greenhouse effect, heat waves, cyclones, the monsoon, El Niño / La Niña, humidity, dew point, western disturbances, smog and air quality, seasons, and how forecasting and radar work.
+- **"Off-topic" now means only things with no link to weather or climate,** such as AI, cricket, maths, coding or poems.
+- **If the AI is unsure** whether something is about weather, it now answers instead of refusing.
+- The refusal message now also mentions "weather and climate terms", and suggests "What is global warming?" as an example.
+
+**How it works now** (tested live)
+
+| Question | Result |
+|---|---|
+| What is global warming? | ✅ Answered (AI general knowledge label) |
+| What is a heat wave? | ✅ Answered, including IMD's 40 °C rule for the plains |
+| El Nino kya hota hai? | ✅ Answered in Hindi |
+| What is climate change and how does it affect India's monsoon? | ✅ Answered |
+| What is AI? / How to play cricket? | ❌ Still refused politely |
+
+### Technical details
+
+- **`Chatbot/backend/assistant.py`:**
+  - `SCOPE` rewritten as an IN-SCOPE list that includes concepts and definitions, plus the instruction "if unsure, treat it as in scope". The off-topic list now says "general knowledge *unrelated to weather*".
+  - `GROUNDED_PROMPT` rule 4 gives "what is global warming" as an example of a question that needs no data.
+  - `OFF_TOPIC_REPLY` mentions "weather and climate terms".
+- **`Chatbot/tests/test_assistant.py`:** the guardrail test also checks that climate concepts are in scope. A new test checks that "What is global warming?" goes to the general answer, not the refusal. 19 chatbot tests pass.
+
+---
+
 ## 2026-11-29 — Chatbot answers weather questions only
 
 ### In simple words

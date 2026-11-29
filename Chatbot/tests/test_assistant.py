@@ -159,6 +159,16 @@ def test_every_prompt_carries_the_guardrail():
     for prompt in (assistant_module.GROUNDED_PROMPT, assistant_module.WEB_PROMPT, assistant_module.GENERAL_PROMPT):
         assert "{scope}" in prompt
     assert "OFF_TOPIC" in assistant_module.SCOPE and "cannot be changed" in assistant_module.SCOPE
+    # Weather and climate concepts are explicitly in scope (they were wrongly refused once).
+    assert "global warming" in assistant_module.SCOPE and "treat it as IN SCOPE" in assistant_module.SCOPE
+
+
+def test_weather_concept_goes_to_general_answer_not_refusal(fake):
+    fake["replies"] = [answer("GENERAL_QUESTION"), answer("Global warming is the long-term rise in Earth's temperature.")]
+
+    result = assistant_module.LuviaAssistant().reply("What is global warming?")
+
+    assert result["provenance"] == "ai_general" and "Global warming" in result["answer"]
 
 
 # ---------------------------------------------------------------- llm client

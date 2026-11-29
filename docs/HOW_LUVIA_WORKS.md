@@ -454,8 +454,9 @@ It answers in this order:
 3. **General questions** ("What is a heatwave?") are answered from the AI's
    own knowledge, labelled *"AI general knowledge"*.
 
-**It only answers weather questions.** Ask it something unrelated ("What
-is AI?", "How do you play cricket?") and it politely says it can only help
+**It only answers weather questions.** Weather and climate terms are
+welcome ("What is global warming?", "What is El Niño?"). Ask it something
+unrelated ("What is AI?", "How do you play cricket?") and it politely says it can only help
 with weather, warnings, disaster alerts and weather safety, with a grey
 label "Weather questions only". If a question mixes topics ("Will rain
 disturb the cricket match in Mumbai?"), it answers only the weather part.
