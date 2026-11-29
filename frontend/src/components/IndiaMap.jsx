@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useMemo } from 'react';
 import { MapContainer, TileLayer, CircleMarker, Popup, useMap } from 'react-leaflet';
 import { MapPin, RotateCcw } from 'lucide-react';
-import { SEVERITY, VERIFICATION, normalizeSeverity, normalizeVerification, severityRank } from '../constants/severity';
+import { SEVERITY, VERIFICATION, normalizeSeverity, normalizeVerification } from '../constants/severity';
+import { groupByLocation, importance } from '../services/eventGrouping';
 
 function FocusMap({ selected }) {
   const map = useMap();
@@ -18,29 +19,12 @@ function FocusMap({ selected }) {
   return null;
 }
 
-// Higher = more important. Used to pick the "worst" event when many share one location.
-const importance = (e) =>
-  severityRank(e.severity) * 100 +
-  (VERIFICATION[normalizeVerification(e.verification_status)]?.rank ?? 0) * 10 +
-  (e.imd_alert ? 5 : 0);
-
-function groupByLocation(events) {
-  const groups = new Map();
-  for (const e of events) {
-    const lat = Number(e.latitude);
-    const lon = Number(e.longitude);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
-    const key = `${lat.toFixed(3)},${lon.toFixed(3)}`;
-    const g = groups.get(key);
-    if (!g) groups.set(key, { key, lat, lon, top: e, count: 1 });
-    else {
-      g.count += 1;
-      if (importance(e) > importance(g.top)) g.top = e;
-    }
-  }
-  // Ascending importance => critical dots are painted LAST (on top of blue ones).
-  return [...groups.values()].sort((a, b) => importance(a.top) - importance(b.top));
-}
+// One dot per location (same rule as the incident list, see services/eventGrouping.js).
+// Ascending importance => critical dots are painted LAST (on top of blue ones).
+const mapGroups = (events) =>
+  groupByLocation(events)
+    .filter((g) => g.hasCoords)
+    .sort((a, b) => importance(a.top) - importance(b.top));
 
 function ringStyle(status, isSelected) {
   if (isSelected) return { color: '#0f2a4a', weight: 3, dashArray: null };
@@ -51,7 +35,7 @@ function ringStyle(status, isSelected) {
 }
 
 export default function IndiaMap({ events, selected, onSelect, stateFilter, onClearState }) {
-  const groups = useMemo(() => groupByLocation(events), [events]);
+  const groups = useMemo(() => mapGroups(events), [events]);
 
   const counts = useMemo(() => {
     const c = { priority: 0, medium: 0, low: 0, verified: 0, corroborated: 0, review: 0 };

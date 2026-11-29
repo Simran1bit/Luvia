@@ -5,6 +5,47 @@ Newest entries first. Each entry says **what** changed, **why**, and **where in 
 
 ---
 
+## 2026-11-29 — One row per place in "Recent incidents", and no more double-saved readings
+
+### Why
+
+"Recent incidents" repeated the same city over and over. There were two causes.
+
+1. **Every 15-minute reading was its own row.** The 48 h window holds about 1,000 live readings for 58 cities, so "Weather observation — Aizawl" appeared 18 times. The map already merged these into one dot per place, but the list and the state tiles did not.
+2. **Some readings were really saved twice.** In the 08:45 and 09:00 UTC runs on 29 Nov, 97 Open-Meteo events were created instead of 58. Two ingestion runs went through the cities in lockstep (event ids alternate Itanagar, Itanagar, Gangtok, Gangtok…). Radar was attached twice to the same event, and so was a METAR. The duplicate check (`find_existing`) and the insert are separate steps, so when two processes ingest at the same moment, both pass the check. A second backend instance (another terminal, the debugger, or a CLI run) is enough to trigger it.
+
+### What changed
+
+- **Frontend: one entry per location.** `frontend/src/services/eventGrouping.js` (new) groups readings by location. It keeps the most important reading (severity, then verification status, then IMD alert), and the newest one when they tie. The map, the "Recent incidents" list and the "State activity" tiles all use this one rule, so a map dot and its list row always point at the same reading.
+  - Each list row shows how many readings that place has in the loaded window, e.g. "· 18 readings".
+  - State tiles now count **places**, not readings.
+  - The stat cards and the status line still count readings, as before.
+- **Backend: only one process ingests at a time.** `live_pipeline.run_ingestor(name)` wraps each job in a Postgres advisory lock (`pg_try_advisory_lock`). If another process is already ingesting the same group, the job logs "skipped" instead of inserting duplicates. The groups are:
+  - `events`: observations, Open-Meteo, METAR, radar and IMD stations
+  - `imd_warnings`
+  - `sachet`
+
+  Both the scheduler and `run_live` use it. Advisory locks need a direct (not transaction-pooled) `DATABASE_URL`; LUVIA's is direct.
+
+### Not changed
+
+- The 78 duplicate events already stored (29 Nov, 08:45 and 09:00 UTC) were **not deleted**. They leave the 48 h window by themselves.
+
+### Files
+
+- **New:** `frontend/src/services/eventGrouping.js`
+- **Modified:**
+  - `frontend/src/components/IndiaMap.jsx`
+  - `frontend/src/features/live-map/LiveMapPage.jsx`
+  - `frontend/src/components/EventList.jsx`
+  - `frontend/src/components/StateTreemap.jsx`
+  - `frontend/src/styles/risk-additions.css`
+  - `backend/app/ingestion/live_pipeline.py`
+  - `backend/app/services/ingestion_scheduler.py`
+  - `backend/app/ingestion/run_live.py`
+
+---
+
 ## 2026-11-28 — Plain-language guide: `docs/HOW_LUVIA_WORKS.md`
 
 Added a long guide written for non-technical readers. It covers:

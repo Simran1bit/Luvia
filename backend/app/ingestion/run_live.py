@@ -15,7 +15,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from backend.app.ingestion.live_pipeline import INGESTORS  # noqa: E402  (needs env first)
+from backend.app.ingestion.live_pipeline import INGESTORS, run_ingestor  # noqa: E402  (needs env first)
 
 
 def main(argv=None):
@@ -30,7 +30,7 @@ def main(argv=None):
     for name in sources:
         print(f"\n=== {name} ===")
         try:
-            summary = INGESTORS[name]()
+            summary = run_ingestor(name)
         except Exception as exc:
             print(f"FAILED: {exc}")
             continue

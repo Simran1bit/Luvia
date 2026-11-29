@@ -32,6 +32,7 @@
 .vstatus { display: inline-flex; align-items: center; gap: 3px; font-weight: 700; color: #7b8fa3; }
 .vstatus.verified { color: #137b5d; }
 .vstatus.needs_review, .vstatus.pending { color: #9c6813; }
+.reading-count { display: inline-flex; align-items: center; gap: 4px; color: var(--muted, #64748b); font-weight: 600; }
 .imd-chip { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 800; padding: 2px 5px; border-radius: 4px; background: #fff0d7; color: #a66a08; text-transform: capitalize; }
 .list-more { width: 100%; border: 0; border-top: 1px solid #edf1f5; background: #f7fafc; color: #2a7dc3; font-size: 14px; font-weight: 700; padding: 11px; }
 .list-more:hover { background: #eef7ff; }

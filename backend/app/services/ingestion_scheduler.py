@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
-from backend.app.ingestion.live_pipeline import INGESTORS
+from backend.app.ingestion.live_pipeline import run_ingestor
 from backend.app.services.retention import run_retention
 
 logger = logging.getLogger(__name__)
@@ -34,7 +34,7 @@ JOBS = {
 
 def _run(name: str) -> None:
     try:
-        summary = INGESTORS[name]()
+        summary = run_ingestor(name)
         failures = summary.pop("failures", [])
         logger.info("Ingestion %s complete: %s (failures=%d)", name, summary, len(failures))
         for failure in failures[:5]:

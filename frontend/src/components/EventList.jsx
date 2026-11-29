@@ -20,7 +20,7 @@ export default function EventList({ events, selected, onSelect }) {
     <section className="panel event-list-panel">
       <div className="panel-heading">
         <div>
-          <span className="eyebrow">LATEST REPORTS · PRIORITY FIRST</span>
+          <span className="eyebrow">ONE PER LOCATION · PRIORITY FIRST</span>
           <h2>Recent incidents <span className="count-bubble">{events.length}</span></h2>
         </div>
         <span className="live-indicator"><i /> Updating</span>
@@ -50,6 +50,11 @@ export default function EventList({ events, selected, onSelect }) {
                     {VERIFICATION[status]?.label || status}
                   </span>
                   {e.imd_alert && <span className="imd-chip"><CloudLightning size={10} /> IMD {e.imd_alert.color}</span>}
+                  {e.reading_count > 1 && (
+                    <span className="reading-count" title="Readings stored for this place in the loaded window; the most important one is shown">
+                      <b>·</b> {e.reading_count} readings
+                    </span>
+                  )}
                 </small>
               </span>
               <ChevronRight size={16} className="row-chevron" />

@@ -8,6 +8,7 @@ import EventList from '../../components/EventList';
 import StateTreemap from '../../components/StateTreemap';
 import OfficialAlertsPanel from './OfficialAlertsPanel';
 import LiveWeatherCard from './LiveWeatherCard';
+import { groupByLocation } from '../../services/eventGrouping';
 import { isPriority, needsReview, isVerified, isCorroborated, normalizeSeverity, severityRank, normalizeVerification, VERIFICATION } from '../../constants/severity';
 
 const ALL_TYPES = 'All event types';
@@ -51,10 +52,11 @@ export default function LiveMapPage({
     });
   }, [events, search, range, type, status, severity, stateFilter]);
 
-  // Priority first -> verified first -> newest first.
+  // One row per location (its most important reading; same one the map dot shows),
+  // then priority first -> verified first -> newest first.
   const sorted = useMemo(
     () =>
-      [...filtered].sort(
+      groupByLocation(filtered).map((g) => ({ ...g.top, reading_count: g.count })).sort(
         (a, b) =>
           severityRank(b.severity) - severityRank(a.severity) ||
           (VERIFICATION[normalizeVerification(b.verification_status)]?.rank ?? 0) -
@@ -216,7 +218,7 @@ export default function LiveMapPage({
       <div className="main-dashboard-grid">
         <div className="map-column">
           <IndiaMap events={filtered} selected={selectedLive} onSelect={setSelected} stateFilter={stateFilter} onClearState={() => setStateFilter(null)} />
-          <StateTreemap events={filtered} selectedState={stateFilter} onSelect={setStateFilter} />
+          <StateTreemap events={sorted} selectedState={stateFilter} onSelect={setStateFilter} />
           <OfficialAlertsPanel />
         </div>
 

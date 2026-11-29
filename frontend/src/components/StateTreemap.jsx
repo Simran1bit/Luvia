@@ -45,7 +45,7 @@ export default function StateTreemap({ events, selectedState, onSelect }) {
       <div className="panel-heading">
         <div>
           <span className="eyebrow">REGIONAL ACTIVITY</span>
-          <h2>State activity <span className="muted-title">({active === 'priority' ? 'high-severity incidents' : 'all distinct reports'})</span></h2>
+          <h2>State activity <span className="muted-title">({active === 'priority' ? 'places with high severity' : 'all places'})</span></h2>
         </div>
         <div className="treemap-toggle" role="group" aria-label="Treemap metric">
           <button className={active === 'priority' ? 'on' : ''} onClick={() => setMetric('priority')}>Priority</button>
@@ -57,7 +57,7 @@ export default function StateTreemap({ events, selectedState, onSelect }) {
         {tiles.map((s) => (
           <button
             key={s.name}
-            title={`${s.name}: ${s.count} ${active === 'priority' ? 'high-severity' : 'distinct'} incidents · worst severity ${SEVERITY[s.worst].label}`}
+            title={`${s.name}: ${s.count} ${active === 'priority' ? 'high-severity ' : ''}place${s.count === 1 ? '' : 's'} · worst severity ${SEVERITY[s.worst].label}`}
             onClick={() => onSelect(selectedState === s.name ? null : s.name)}
             className={`state-tile sev-${s.worst} ${selectedState === s.name ? 'active' : ''}`}
             style={{ flexGrow: Math.max(1, s.count), flexBasis: `${Math.max(12, Math.round((s.count / max) * 28))}%` }}
@@ -78,7 +78,7 @@ export default function StateTreemap({ events, selectedState, onSelect }) {
       </div>
 
       <p className="treemap-note">
-        Tile size = distinct incident IDs. Tile colour = worst severity in the state
+        Tile size = number of places (each place counted once, however many readings it has). Tile colour = worst severity in the state
         (<i className="legend-dot" style={{ background: SEVERITY.high.color }} /> high/critical,{' '}
         <i className="legend-dot" style={{ background: SEVERITY.medium.color }} /> medium,{' '}
         <i className="legend-dot" style={{ background: SEVERITY.low.color }} /> low). Select a tile to filter the dashboard.

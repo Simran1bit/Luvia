@@ -331,3 +331,33 @@ INGESTORS = {
     "sachet": ingest_sachet,
     "imd_station": ingest_imd_stations,
 }
+
+# Jobs that write the same tables share one lock. Every job that creates or
+# updates events is in the "events" group.
+LOCK_GROUP = {"imd_warnings": "imd_warnings", "sachet": "sachet"}
+
+
+def run_ingestor(name: str) -> dict:
+    """Run one ingestor while holding a database-wide lock for its group.
+
+    The duplicate check in ``find_existing`` and the insert that follows are
+    separate steps, so two processes ingesting at the same moment (a second
+    server, a CLI run during a scheduled run) both pass the check and both
+    insert. A Postgres advisory lock makes the second one skip instead.
+    Needs a direct (not transaction-pooled) DATABASE_URL, which LUVIA uses.
+    """
+    group = LOCK_GROUP.get(name, "events")
+    with engine.connect() as lock_connection:
+        acquired = lock_connection.execute(
+            text("SELECT pg_try_advisory_lock(hashtext(:key))"), {"key": f"luvia:ingest:{group}"}
+        ).scalar()
+        lock_connection.commit()
+        if not acquired:
+            return _summary(name.upper(), status="skipped: another process is already ingesting this group")
+        try:
+            return INGESTORS[name]()
+        finally:
+            lock_connection.execute(
+                text("SELECT pg_advisory_unlock(hashtext(:key))"), {"key": f"luvia:ingest:{group}"}
+            )
+            lock_connection.commit()

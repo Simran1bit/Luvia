@@ -384,7 +384,8 @@ There is a link to IMD's official warning map.
 
 The box under the map with coloured tiles, one per state.
 
-- **Tile size:** how many *different* incidents that state has.
+- **Tile size:** how many *places* in that state have reports. Each city
+  counts once, however many readings it has.
 - **Tile colour:** the *worst* severity in that state
   (red = high/critical, orange = medium, blue = low, grey = unknown).
 - **Small chips** on a tile: e.g. "5 review" (needs review), "2 verified".
@@ -421,14 +422,18 @@ The box under Regional activity.
 
 The list on the right side, under the details panel.
 
-- **What it is:** every report (reading) currently loaded, after your
-  filters.
+- **What it is:** **one row per place**, after your filters. Each city gets
+  a new reading every 15 minutes, so showing every reading would repeat the
+  same city dozens of times. Instead each place shows its *most important*
+  reading (the most serious one; if several are equal, the newest). This is
+  the same reading its dot on the map shows.
 - **Order:** most serious first; then the best-confirmed first
   (verified → … → unverified); then newest first. That is what
   "priority first" means.
 - **Each row shows:** title (e.g. "Weather observation — Nagpur"),
   severity chip, place, how long ago ("12 min ago"), trust status with a
-  small shield icon, and an IMD chip if an IMD warning applies.
+  small shield icon, an IMD chip if an IMD warning applies, and how many
+  readings that place has in the loaded time (e.g. "18 readings").
 - **Click a row** to open it in the details panel.
 
 ### 5.11 "Ask LUVIA" chatbot
